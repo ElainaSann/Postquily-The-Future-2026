@@ -1,0 +1,65 @@
+name: Postquily CI
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-static:
+    name: PHP 8.3 Lint, Static Check & Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, sqlite3, mbstring, curl, gd, json
+          coverage: none
+
+      - name: Verify PHP version and required extensions
+        run: |
+          php -v
+          php -m | grep -E 'pdo_sqlite|sqlite3|mbstring|curl|gd|json'
+
+      - name: PHP Syntax Lint (php -l) across all PHP files
+        run: |
+          find . -type f -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
+
+      - name: Run Static Security & Hygiene Check
+        run: php tests/static_check.php
+
+      - name: Run Postquily Automated Test Suite
+        run: php tests/run_tests.php
+
+  phpstan:
+    name: PHPStan Static Analysis (Optional)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3 with PHPStan
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, sqlite3, mbstring, curl, gd, json
+          tools: phpstan
+          coverage: none
+
+      - name: Run PHPStan Analyse
+        run: phpstan analyse -c phpstan.neon --no-progress

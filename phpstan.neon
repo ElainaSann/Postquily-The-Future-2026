@@ -1,0 +1,40 @@
+parameters:
+    level: 3
+    paths:
+        - api
+        - includes
+        - admin
+        - checkin
+        - quest
+        - post
+        - profile
+        - search
+        - explore
+        - bookmarks
+        - chat
+        - dm
+        - member
+        - notifications
+        - support
+        - tests
+        - index.php
+        - avatar.php
+        - berantai.php
+        - hook_sociabuzz.php
+        - ram.php
+        - router.php
+    excludePaths:
+        - vendor
+        - uploads
+        - stickers
+    scanFiles:
+        - includes/laman_bridge.php
+        - includes/functions.php
+        - includes/ql_helper.php
+        - includes/stiker_config.php
+        - includes/smtp_mailer.php
+    treatPhpDocTypesAsCertain: false
+    reportUnmatchedIgnoredErrors: false
+    ignoreErrors:
+        - '#Variable \$(db|stiker_db|analytics_db) might not be defined\.#'
+        - '#Constant ROOT not found\.#'

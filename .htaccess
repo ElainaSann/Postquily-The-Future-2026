@@ -1,0 +1,113 @@
+# ── Security & URL Rewriting ────────────────────────────────────────────────
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # ── Security: Block sensitive directories & internal scripts ──
+    RewriteRule ^(includes|storage|tests)(/|$) - [F,L]
+    RewriteRule ^ram(\.php)?$ - [F,L]
+    RewriteRule ^\.env - [F,L]
+
+    # ── Security: Block error log files ──
+    RewriteRule (^|/)error_log$ - [F,L]
+
+    # ── Remove trailing slash for non-directories ──
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^(.+)/$ /$1 [L,R=301]
+
+    # ── Clean URLs: Redirect .php to clean URL (except API) ──
+    # /chat/index.php → /chat/
+    RewriteCond %{THE_REQUEST} \s/(.+)/index\.php[\s?] [NC]
+    RewriteRule ^ /%1/ [R=301,L,QSA]
+
+    # /index.php → /
+    RewriteCond %{THE_REQUEST} \s/(index)\.php[\s?] [NC]
+    RewriteRule ^ / [R=301,L,QSA]
+
+    # /avatar.php → /avatar (non-API, non-index root PHP files)
+    RewriteCond %{THE_REQUEST} \s/([^/]+)\.php[\s?] [NC]
+    RewriteCond %{REQUEST_URI} !^/api/
+    RewriteRule ^ /%1 [R=301,L,QSA]
+
+    # ── Clean URL: /profile/username → /profile/index.php?u=username ──
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^profile/([^/]+)$ profile/index.php?u=$1 [L,QSA]
+
+    # ── Clean URL: /factions/slug → /factions/view.php?slug=slug ──
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^factions/([^/]+)$ factions/view.php?slug=$1 [L,QSA]
+
+    # ── Clean URL (X-style): /username/status/8charcode → /post/index.php?u=username&code=code ──
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^([^/]+)/status/([A-Za-z0-9]{8})$ post/index.php?u=$1&code=$2 [L,QSA]
+
+    # ── Clean URL alias: /post/8charcode → /post/index.php?code=code ──
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^post/([A-Za-z0-9]{8})$ post/index.php?code=$1 [L,QSA]
+
+    # ── Internal rewrites: Clean URL to PHP file ──
+    # Clean URL to .php (e.g., /avatar → /avatar.php)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME}.php -f
+    RewriteRule ^(.+)$ $1.php [L]
+
+    # Clean URL to /index.php in subdirectory (e.g., /chat → /chat/index.php)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI}/index.php -f
+    RewriteRule ^(.+)$ $1/index.php [L]
+</IfModule>
+
+# ── Deny access to sensitive files ──────────────────────────────────────────
+<FilesMatch "(^\.env(\..*)?$|^(error_log|ram\.php)$|\.(db|db-wal|db-shm|sqlite|sqlite3|sqlite-wal|sqlite-shm|log|env|md|yml|yaml|lock|json|ini|bak|py)$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# ── Deny access to hidden files (except .well-known for Let's Encrypt) ─────
+<IfModule mod_rewrite.c>
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteRule "(^|/)\.(?!well-known)" - [F]
+</IfModule>
+
+# ── Disable directory browsing + default index ──────────────────────────────
+Options -Indexes
+DirectoryIndex index.php
+
+# ── Security Headers ────────────────────────────────────────────────────────
+<IfModule mod_headers.c>
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(self), microphone=(), camera=()"
+</IfModule>
+
+# ── Block common exploit patterns ───────────────────────────────────────────
+<IfModule mod_rewrite.c>
+    RewriteCond %{QUERY_STRING} (\<|%3C).*script.*(\>|%3E) [NC,OR]
+    RewriteCond %{QUERY_STRING} GLOBALS(=|\[|\%[0-9A-Z]) [OR]
+    RewriteCond %{QUERY_STRING} _REQUEST(=|\[|\%[0-9A-Z])
+    RewriteRule ^ - [F,L]
+</IfModule>
+
+# ── Serve static files with expires headers ─────────────────────────────────
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/jpg "access plus 1 year"
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType image/gif "access plus 1 year"
+    ExpiresByType image/png "access plus 1 year"
+    ExpiresByType image/webp "access plus 1 year"
+    ExpiresByType text/css "access plus 1 month"
+    ExpiresByType application/javascript "access plus 1 month"
+    ExpiresByType image/x-icon "access plus 1 year"
+</IfModule>

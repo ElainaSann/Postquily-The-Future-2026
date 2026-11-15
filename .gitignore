@@ -1,0 +1,24 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+includes/superadmin_gate_secrets.php
+
+# SQLite databases & journals
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+
+# Runtime storage & uploads
+storage/
+uploads/
+stickers/
+
+# Logs
+error_log
+*.log
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
