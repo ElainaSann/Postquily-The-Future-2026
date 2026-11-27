@@ -471,7 +471,7 @@ function isSiteAdminUser(SQLite3 $db, int $userId): bool {
     $stmt->bindValue(':id', $userId, SQLITE3_INTEGER);
     $row = $stmt->execute()->fetchArray(SQLITE3_NUM);
     $role = strtolower(trim((string)($row[0] ?? '')));
-    return in_array($role, ['admin', 'superadmin'], true);
+    return in_array($role, ['admin', 'superadmin', 'developer'], true);
 }
 
 function factionUserHasPermission(SQLite3 $db, int $factionId, int $userId, string $perm): bool {

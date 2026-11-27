@@ -334,13 +334,26 @@ function updatePostContent(SQLite3 $db, int $userId, int $postId, string $newCon
     }
 
     $nowUtc = gmdate('Y-m-d H:i:s');
-    $up = $db->prepare('UPDATE posts SET content = :c, link_url = :lu, link_title = :lt, link_description = :ld, link_image = :li, edited_at = :ea WHERE id = :id AND user_id = :u');
+    $extraQaSql = '';
+    $isQa = 0;
+    $qaStatus = 'open';
+    if (array_key_exists('is_qa', $post)) {
+        $isQa = (int)(str_contains($trimmed, '?') || !empty($post['is_qa']));
+        $qaStatus = !empty($post['qa_status']) ? (string)$post['qa_status'] : ($isQa ? 'open' : 'open');
+        $extraQaSql = ', is_qa = :iq, qa_status = :qs';
+    }
+
+    $up = $db->prepare("UPDATE posts SET content = :c, link_url = :lu, link_title = :lt, link_description = :ld, link_image = :li, edited_at = :ea{$extraQaSql} WHERE id = :id AND user_id = :u");
     $up->bindValue(':c', $trimmed, SQLITE3_TEXT);
     $up->bindValue(':lu', $linkUrl, SQLITE3_TEXT);
     $up->bindValue(':lt', $linkTitle, SQLITE3_TEXT);
     $up->bindValue(':ld', $linkDescription, SQLITE3_TEXT);
     $up->bindValue(':li', $linkImage, SQLITE3_TEXT);
     $up->bindValue(':ea', $nowUtc, SQLITE3_TEXT);
+    if ($extraQaSql !== '') {
+        $up->bindValue(':iq', $isQa, SQLITE3_INTEGER);
+        $up->bindValue(':qs', $qaStatus, SQLITE3_TEXT);
+    }
     $up->bindValue(':id', $postId, SQLITE3_INTEGER);
     $up->bindValue(':u', $userId, SQLITE3_INTEGER);
     $up->execute();
@@ -742,20 +755,42 @@ function ensurePostPublicCode(SQLite3 $db, int $postId): string {
     return '';
 }
 
-function buildPostPath(array $post, ?SQLite3 $db = null, string $prefix = ''): string {
-    $postId = (int)($post['id'] ?? 0);
-    $code = trim((string)($post['public_code'] ?? ''));
-    if ($code === '' && $db !== null && $postId > 0) {
-        $code = ensurePostPublicCode($db, $postId);
+function buildPostPath(array|string $postOrUsername, mixed $second = null, mixed $third = '', string $fourth = ''): string {
+    if (is_array($postOrUsername)) {
+        $post = $postOrUsername;
+        $db = ($second instanceof SQLite3) ? $second : null;
+        $prefix = is_string($third) ? $third : '';
+        $base = ($prefix !== '' && $prefix !== '/') ? rtrim($prefix, '/') . '/' : '/';
+        $postId = (int)($post['id'] ?? 0);
+        $code = trim((string)($post['public_code'] ?? ''));
+        if ($code === '' && $db !== null && $postId > 0) {
+            $code = ensurePostPublicCode($db, $postId);
+        }
+        $username = trim((string)($post['username'] ?? ''));
+        if ($code !== '') {
+            if ($username !== '') {
+                return $base . rawurlencode($username) . '/status/' . rawurlencode($code);
+            }
+            return $base . 'post/' . rawurlencode($code);
+        }
+        return $base . 'post/?id=' . $postId;
     }
-    $username = trim((string)($post['username'] ?? ''));
+
+    $username = trim((string)$postOrUsername);
+    $code = is_string($second) ? trim($second) : '';
+    $id = is_numeric($third) ? (int)$third : 0;
+    $prefix = $fourth !== '' ? $fourth : (is_string($third) && !is_numeric($third) ? $third : '');
+    $base = ($prefix !== '' && $prefix !== '/') ? rtrim($prefix, '/') . '/' : '/';
     if ($code !== '') {
         if ($username !== '') {
-            return $prefix . rawurlencode($username) . '/status/' . rawurlencode($code);
+            return $base . rawurlencode($username) . '/status/' . rawurlencode($code);
         }
-        return $prefix . 'post/' . rawurlencode($code);
+        return $base . 'post/' . rawurlencode($code);
     }
-    return $prefix . 'post/?id=' . $postId;
+    if ($id > 0) {
+        return $base . 'post/?id=' . $id;
+    }
+    return $base;
 }
 
 function buildPostUrlById(SQLite3 $db, int $postId, string $prefix = ''): string {

@@ -9,12 +9,18 @@ function isSuperAdmin(): bool {
 }
 
 function isAdmin(): bool {
-    return isset($_SESSION['role']) && in_array($_SESSION['role'], ['admin', 'superadmin']);
+    return isset($_SESSION['role']) && in_array($_SESSION['role'], ['admin', 'superadmin', 'developer']);
+}
+
+function isDeveloper(): bool {
+    $role = strtolower(trim((string)($_SESSION['role'] ?? '')));
+    $user = strtolower(trim((string)($_SESSION['username'] ?? '')));
+    return $role === 'developer' || in_array($user, ['silo', 'rizal'], true) || $role === 'superadmin';
 }
 
 function isModeratorOrAdmin(?string $role = null): bool {
     $r = strtolower(trim((string)($role ?? ($_SESSION['role'] ?? ''))));
-    return in_array($r, ['admin', 'superadmin', 'moderator', 'super'], true);
+    return in_array($r, ['admin', 'superadmin', 'developer', 'moderator', 'super'], true);
 }
 
 function canDisplayModDeleteButton(int $viewerId, string $viewerRole, int $ownerId, string $ownerRole): bool {
@@ -26,11 +32,11 @@ function canDisplayModDeleteButton(int $viewerId, string $viewerRole, int $owner
     }
     $vr = strtolower(trim($viewerRole));
     $or = strtolower(trim($ownerRole));
-    if (in_array($vr, ['admin', 'superadmin'], true)) {
+    if (in_array($vr, ['admin', 'superadmin', 'developer'], true)) {
         return true;
     }
     if (in_array($vr, ['moderator', 'super'], true)) {
-        return !in_array($or, ['admin', 'superadmin', 'moderator', 'super'], true);
+        return !in_array($or, ['admin', 'superadmin', 'developer', 'moderator', 'super'], true);
     }
     return false;
 }
@@ -62,7 +68,7 @@ function checkAndConsumeModerationPermission(
         return ['allowed' => true, 'status' => 'ok', 'http' => 200, 'error' => '', 'is_self' => true];
     }
 
-    if (in_array($actorRole, ['admin', 'superadmin'], true)) {
+    if (in_array($actorRole, ['admin', 'superadmin', 'developer'], true)) {
         return ['allowed' => true, 'status' => 'ok', 'http' => 200, 'error' => '', 'is_self' => false];
     }
 
@@ -71,7 +77,7 @@ function checkAndConsumeModerationPermission(
     }
 
     $ownerR = strtolower(trim($targetOwnerRole));
-    if (in_array($ownerR, ['admin', 'superadmin', 'moderator', 'super'], true)) {
+    if (in_array($ownerR, ['admin', 'superadmin', 'developer', 'moderator', 'super'], true)) {
         return ['allowed' => false, 'status' => 'forbidden', 'http' => 403, 'error' => 'Moderator/Super tidak dapat menghapus konten milik Admin, Moderator, atau sesama Super.'];
     }
 

@@ -14,6 +14,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
 
     // Unified profile save (plus backward compatibility if legacy submit keys are posted)
     if (isset($_POST['save_profile']) || isset($_POST['update_avatar']) || isset($_POST['update_banner']) || isset($_POST['update_bio'])) {
+        // 0. Username
+        if (isset($_POST['username'])) {
+            $rawUsername = trim((string)$_POST['username']);
+            $currentUsername = (string)($_SESSION['username'] ?? '');
+            if ($rawUsername !== '' && $rawUsername !== $currentUsername) {
+                if (strlen($rawUsername) < 3 || strlen($rawUsername) > 15) {
+                    $_SESSION['profile_flash_err'] = 'Username harus antara 3 hingga 15 karakter.';
+                } elseif (!preg_match('/^[a-zA-Z0-9_]+$/', $rawUsername)) {
+                    $_SESSION['profile_flash_err'] = 'Username hanya boleh berisi huruf, angka, dan underscore (_).';
+                } else {
+                    $reservedRoutes = [
+                        'admin', 'api', 'assets', 'avatar', 'berantai', 'bookmarks', 'chat', 'checkin',
+                        'css', 'dm', 'explore', 'factions', 'includes', 'js', 'leaderboard', 'member',
+                        'notifications', 'post', 'profile', 'quest', 'ram', 'router', 'scripts',
+                        'search', 'settings', 'stickers', 'storage', 'superadmin_gate', 'support',
+                        'tests', 'uploads', 'wa-bot'
+                    ];
+                    if (in_array(strtolower($rawUsername), $reservedRoutes, true)) {
+                        $_SESSION['profile_flash_err'] = 'Username @"' . htmlspecialchars($rawUsername) . '" tidak dapat digunakan (nama sistem).';
+                    } else {
+                        $chk = $db->prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(:u) AND id != :my_id LIMIT 1');
+                        $chk->bindValue(':u', $rawUsername, SQLITE3_TEXT);
+                        $chk->bindValue(':my_id', $meId, SQLITE3_INTEGER);
+                        $chkRes = $chk->execute();
+                        if ($chkRes && $chkRes->fetchArray(SQLITE3_NUM)) {
+                            $_SESSION['profile_flash_err'] = 'Username @' . htmlspecialchars($rawUsername) . ' sudah digunakan oleh pengguna lain.';
+                        } else {
+                            $upU = $db->prepare('UPDATE users SET username = :u WHERE id = :id');
+                            $upU->bindValue(':u', $rawUsername, SQLITE3_TEXT);
+                            $upU->bindValue(':id', $meId, SQLITE3_INTEGER);
+                            $upU->execute();
+                            $_SESSION['username'] = $rawUsername;
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Bio
         if (isset($_POST['bio'])) {
             $rawBio = trim((string)$_POST['bio']);
@@ -24,10 +62,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
             $stmt->execute();
         }
 
-        // 2. Avatar (GIF requires allow_avatar_gif or legacy premium)
+        // 2. Avatar (GIF requires allow_avatar_gif, legacy premium, or admin/superadmin staff)
         if (!empty($_FILES['avatar_file']['name'])) {
-            $allowAvatarGif = !empty($mePerks['allow_avatar_gif']) || isPremiumUser($db, $meId);
-            $uploadResult = handleImageUpload($_FILES['avatar_file'], $allowAvatarGif);
+            $isStaff = (function_exists('isAdmin') && isAdmin()) || in_array($_SESSION['role'] ?? '', ['admin', 'superadmin'], true);
+            $allowAvatarGif = !empty($mePerks['allow_avatar_gif']) || isPremiumUser($db, $meId) || $isStaff;
+            $maxAvatarSize = $isStaff ? (25 * 1024 * 1024) : MAX_UPLOAD_SIZE;
+            $uploadResult = handleImageUpload($_FILES['avatar_file'], $allowAvatarGif, $maxAvatarSize);
             if ($uploadResult['success']) {
                 $stmt = $db->prepare('UPDATE users SET avatar_url=:a WHERE id=:id');
                 $stmt->bindValue(':a', $uploadResult['path']);
@@ -35,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
                 $stmt->execute();
                 $_SESSION['avatar_url'] = $uploadResult['path'];
             } else {
-                $_SESSION['profile_flash_err'] = $uploadResult['error'] ?? 'Failed to upload avatar.';
+                $_SESSION['profile_flash_err'] = $uploadResult['error'] ?? 'Gagal mengunggah avatar.';
             }
         } elseif (!empty($_POST['clear_avatar'])) {
             $stmt = $db->prepare("UPDATE users SET avatar_url='' WHERE id=:id");
@@ -44,25 +84,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
             $_SESSION['avatar_url'] = '';
         } elseif (isset($_POST['avatar_url'])) {
             $url = trim((string)$_POST['avatar_url']);
-            if ($url !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
-                $stmt = $db->prepare('UPDATE users SET avatar_url=:a WHERE id=:id');
-                $stmt->bindValue(':a', $url);
-                $stmt->bindValue(':id', $meId, SQLITE3_INTEGER);
-                $stmt->execute();
-                $_SESSION['avatar_url'] = $url;
+            if ($url !== '') {
+                if (!preg_match('~^https?://~i', $url) && !str_starts_with($url, '//') && !str_starts_with($url, '/')) {
+                    $url = 'https://' . $url;
+                }
+                if (filter_var($url, FILTER_VALIDATE_URL)) {
+                    $stmt = $db->prepare('UPDATE users SET avatar_url=:a WHERE id=:id');
+                    $stmt->bindValue(':a', $url);
+                    $stmt->bindValue(':id', $meId, SQLITE3_INTEGER);
+                    $stmt->execute();
+                    $_SESSION['avatar_url'] = $url;
+                }
             }
         }
 
-        // 3. Banner (FREE for all tiers including GIF support!)
+        // 3. Banner (FREE for all tiers including GIF support, with elevated size limit for admin/superadmin)
         if (!empty($_FILES['banner_file']['name'])) {
-            $uploadResult = handleImageUpload($_FILES['banner_file'], true);
+            $isStaff = (function_exists('isAdmin') && isAdmin()) || in_array($_SESSION['role'] ?? '', ['admin', 'superadmin'], true);
+            $maxBannerSize = ($isStaff || !empty($mePerks['allow_banner_gif'])) ? (30 * 1024 * 1024) : (15 * 1024 * 1024);
+            $uploadResult = handleImageUpload($_FILES['banner_file'], true, $maxBannerSize);
             if ($uploadResult['success']) {
                 $stmt = $db->prepare('UPDATE users SET banner_url=:b WHERE id=:id');
                 $stmt->bindValue(':b', $uploadResult['path']);
                 $stmt->bindValue(':id', $meId, SQLITE3_INTEGER);
                 $stmt->execute();
             } else {
-                $_SESSION['profile_flash_err'] = $uploadResult['error'] ?? 'Failed to upload banner.';
+                $_SESSION['profile_flash_err'] = $uploadResult['error'] ?? 'Gagal mengunggah banner.';
             }
         } elseif (!empty($_POST['clear_banner'])) {
             $stmt = $db->prepare("UPDATE users SET banner_url='' WHERE id=:id");
@@ -70,11 +117,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
             $stmt->execute();
         } elseif (isset($_POST['banner_url'])) {
             $url = trim((string)$_POST['banner_url']);
-            if ($url !== '' && filter_var($url, FILTER_VALIDATE_URL)) {
-                $stmt = $db->prepare('UPDATE users SET banner_url=:b WHERE id=:id');
-                $stmt->bindValue(':b', $url);
-                $stmt->bindValue(':id', $meId, SQLITE3_INTEGER);
-                $stmt->execute();
+            if ($url !== '') {
+                if (!preg_match('~^https?://~i', $url) && !str_starts_with($url, '//') && !str_starts_with($url, '/')) {
+                    $url = 'https://' . $url;
+                }
+                if (filter_var($url, FILTER_VALIDATE_URL)) {
+                    $stmt = $db->prepare('UPDATE users SET banner_url=:b WHERE id=:id');
+                    $stmt->bindValue(':b', $url);
+                    $stmt->bindValue(':id', $meId, SQLITE3_INTEGER);
+                    $stmt->execute();
+                }
             }
         }
 
@@ -108,7 +160,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
             $stmt->execute();
         }
 
-        $_SESSION['profile_flash_ok'] = 'Profil berhasil disimpan.';
+        if (empty($_SESSION['profile_flash_err'])) {
+            $_SESSION['profile_flash_ok'] = 'Profil berhasil disimpan.';
+        }
+        header('Location: ' . urlencode($_SESSION['username']));
+        exit;
+    }
+
+    // Create Highlight (Sorotan)
+    if (isset($_POST['create_highlight'])) {
+        $hlTitle = trim((string)($_POST['highlight_title'] ?? ''));
+        if ($hlTitle === '') {
+            $hlTitle = 'Sorotan';
+        } else {
+            $hlTitle = function_exists('mb_substr') ? mb_substr($hlTitle, 0, 20, 'UTF-8') : substr($hlTitle, 0, 20);
+        }
+
+        if (!empty($_FILES['highlight_image']['name'])) {
+            $allowGif = !empty($mePerks['allow_avatar_gif']) || isPremiumUser($db, $meId);
+            $uploadResult = handleImageUpload($_FILES['highlight_image'], $allowGif);
+            if ($uploadResult['success']) {
+                if (function_exists('ensureHighlightsTableExists')) {
+                    ensureHighlightsTableExists($db);
+                }
+                $stmt = $db->prepare('INSERT INTO highlights (user_id, title, image_url) VALUES (:uid, :title, :img)');
+                $stmt->bindValue(':uid', $meId, SQLITE3_INTEGER);
+                $stmt->bindValue(':title', $hlTitle, SQLITE3_TEXT);
+                $stmt->bindValue(':img', $uploadResult['path'], SQLITE3_TEXT);
+                $stmt->execute();
+                $_SESSION['profile_flash_ok'] = 'Sorotan berhasil ditambahkan.';
+            } else {
+                $_SESSION['profile_flash_err'] = $uploadResult['error'] ?? 'Gagal mengunggah gambar sorotan.';
+            }
+        } else {
+            $_SESSION['profile_flash_err'] = 'Harap pilih gambar untuk sorotan.';
+        }
+        header('Location: ' . urlencode($_SESSION['username']));
+        exit;
+    }
+
+    // Delete Highlight (Sorotan)
+    if (isset($_POST['delete_highlight_id'])) {
+        $delId = (int)$_POST['delete_highlight_id'];
+        if ($delId > 0) {
+            if (function_exists('ensureHighlightsTableExists')) {
+                ensureHighlightsTableExists($db);
+            }
+            $stmt = $db->prepare('DELETE FROM highlights WHERE id = :id AND user_id = :uid');
+            $stmt->bindValue(':id', $delId, SQLITE3_INTEGER);
+            $stmt->bindValue(':uid', $meId, SQLITE3_INTEGER);
+            $stmt->execute();
+            $_SESSION['profile_flash_ok'] = 'Sorotan berhasil dihapus.';
+        }
         header('Location: ' . urlencode($_SESSION['username']));
         exit;
     }
@@ -148,6 +251,8 @@ if (function_exists('recordProfileVisit')) {
     recordProfileVisit($db, (int)$view_profile['id'], (int)($_SESSION['user_id'] ?? 0));
 }
 
+$highlights = function_exists('getUserHighlights') ? getUserHighlights($db, (int)$view_profile['id'], $root_path) : [];
+
 $is_following = false;
 if (isset($_SESSION['user_id']) && !$is_me) {
     $fStmt = $db->prepare('SELECT COUNT(*) FROM follows WHERE follower_id=:me AND following_id=:target');
@@ -167,6 +272,53 @@ $cPostStmt = $db->prepare("SELECT COUNT(*) FROM posts WHERE user_id=:id AND COAL
 $cPostStmt->bindValue(':id', (int)$view_profile['id'], SQLITE3_INTEGER);
 $post_count = (int)$cPostStmt->execute()->fetchArray(SQLITE3_NUM)[0];
 
+$siteUrl = function_exists('getSiteUrl') ? getSiteUrl() : 'https://postquily.com';
+$canonical_url = $siteUrl . '/profile/' . rawurlencode((string)$view_profile['username']);
+$cleanBio = trim(strip_tags((string)($view_profile['bio'] ?? '')));
+$page_title = '@' . $view_profile['username'];
+if ($cleanBio !== '') {
+    $meta_description = '@' . $view_profile['username'] . ' di Postquily: ' . (function_exists('mb_strimwidth') ? mb_strimwidth($cleanBio, 0, 140, '...') : substr($cleanBio, 0, 140));
+} else {
+    $meta_description = 'Lihat profil, postingan, dan aktivitas terbaru @' . $view_profile['username'] . ' di platform media sosial Postquily.';
+}
+$meta_author = '@' . $view_profile['username'];
+$og_type = 'profile';
+
+if (!empty($view_profile['avatar_url'])) {
+    $rawAv = (string)$view_profile['avatar_url'];
+    $og_image = preg_match('~^https?://~i', $rawAv) ? $rawAv : ($siteUrl . '/' . ltrim($rawAv, '/'));
+} elseif (!empty($view_profile['banner_url'])) {
+    $rawBn = (string)$view_profile['banner_url'];
+    $og_image = preg_match('~^https?://~i', $rawBn) ? $rawBn : ($siteUrl . '/' . ltrim($rawBn, '/'));
+}
+
+$json_ld = [
+    '@context' => 'https://schema.org',
+    '@type' => 'ProfilePage',
+    'mainEntity' => [
+        '@type' => 'Person',
+        'name' => (string)$view_profile['username'],
+        'alternateName' => '@' . (string)$view_profile['username'],
+        'description' => $cleanBio !== '' ? $cleanBio : ('Profil @' . $view_profile['username'] . ' di Postquily'),
+        'url' => $canonical_url,
+        'interactionStatistic' => [
+            [
+                '@type' => 'InteractionCounter',
+                'interactionType' => 'https://schema.org/WriteAction',
+                'userInteractionCount' => (int)$post_count,
+            ],
+            [
+                '@type' => 'InteractionCounter',
+                'interactionType' => 'https://schema.org/FollowAction',
+                'userInteractionCount' => (int)$f_ers,
+            ],
+        ],
+    ],
+];
+if (!empty($og_image)) {
+    $json_ld['mainEntity']['image'] = $og_image;
+}
+
 require '../includes/header.php';
 ?>
 
@@ -176,6 +328,28 @@ require '../includes/header.php';
 <?php if (!empty($flashErr)): ?>
 <div class="alert alert-danger rounded-4 py-2 px-3 m-3 small fw-bold"><?= htmlspecialchars($flashErr) ?></div>
 <?php endif; ?>
+
+<style>
+.profile-details h4 .ql-inline-badge,
+.profile-header h4 .ql-inline-badge {
+    background: #F8F9FA !important;
+    color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
+    border: 1px solid #dee2e6 !important;
+    box-shadow: none !important;
+}
+.profile-sorotan-container{padding:4px 0 10px;margin-bottom:12px;border-bottom:1px solid #f1f5f9}
+.sorotan-scroll-track{display:flex;gap:14px;overflow-x:auto;padding:4px 2px;scrollbar-width:none;-ms-overflow-style:none}
+.sorotan-scroll-track::-webkit-scrollbar{display:none}
+.sorotan-item{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:5px;width:66px;text-align:center;cursor:pointer;user-select:none;text-decoration:none}
+.sorotan-cube{width:64px;height:64px;border-radius:18px;border:2px solid #0f172a;padding:2.5px;background:#ffffff;display:flex;align-items:center;justify-content:center;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;box-shadow:0 2px 6px rgba(15,23,42,.06)}
+.sorotan-item:hover .sorotan-cube{transform:translateY(-2px);border-color:#7c3aed;box-shadow:0 4px 12px rgba(124,58,237,.2)}
+.sorotan-cube-inner{width:100%;height:100%;border-radius:14px;overflow:hidden;background:#f1f5f9}
+.sorotan-cube-inner img{width:100%;height:100%;object-fit:cover;display:block}
+.sorotan-add-cube{border:2px dashed #94a3b8;background:#f8fafc;color:#475569;font-size:1.35rem;border-radius:18px}
+.sorotan-item:hover .sorotan-add-cube{border-color:#7c3aed;background:#f5f3ff;color:#7c3aed}
+.sorotan-label{font-size:.72rem;font-weight:600;color:#1e293b;width:100%;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+</style>
 
 <div class="profile-header" <?= $profileAccent !== '' ? 'style="border-bottom:3px solid ' . htmlspecialchars($profileAccent, ENT_QUOTES, 'UTF-8') . ';"' : '' ?>>
     <div class="profile-banner" <?= $profileAccent !== '' ? 'style="background:linear-gradient(135deg,' . htmlspecialchars($profileAccent, ENT_QUOTES, 'UTF-8') . ' 0%,#1e293b 100%);"' : '' ?>>
@@ -248,6 +422,31 @@ require '../includes/header.php';
         </div>
     </div>
     <div class="profile-details">
+        <?php if (!empty($highlights) || $is_me): ?>
+        <div class="profile-sorotan-container">
+            <div class="sorotan-scroll-track">
+                <?php if ($is_me): ?>
+                <div class="sorotan-item" onclick="new bootstrap.Modal(document.getElementById('addHighlightModal')).show()" role="button" title="Tambah Sorotan">
+                    <div class="sorotan-cube sorotan-add-cube">
+                        <i class="bi bi-plus-lg"></i>
+                    </div>
+                    <span class="sorotan-label">Baru</span>
+                </div>
+                <?php endif; ?>
+                <?php foreach ($highlights as $hl): ?>
+                <div class="sorotan-item" onclick="openHighlight('<?= htmlspecialchars($hl['display_image_url'], ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars($hl['title'], ENT_QUOTES, 'UTF-8') ?>', '<?= htmlspecialchars($view_profile['username'], ENT_QUOTES, 'UTF-8') ?>', <?= (int)$hl['id'] ?>)" role="button" title="<?= htmlspecialchars($hl['title']) ?>">
+                    <div class="sorotan-cube">
+                        <div class="sorotan-cube-inner">
+                            <img src="<?= htmlspecialchars($hl['display_image_url']) ?>" alt="<?= htmlspecialchars($hl['title']) ?>" loading="lazy">
+                        </div>
+                    </div>
+                    <span class="sorotan-label"><?= htmlspecialchars($hl['title']) ?></span>
+                </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+        <?php endif; ?>
+
         <div class="d-flex align-items-center gap-2 flex-wrap">
             <h4 class="fw-bold mb-0 d-inline-flex align-items-center gap-1 flex-wrap"><span>@<?= htmlspecialchars($view_profile['username']) ?></span><?= getAdminCheckmarkHtml($view_profile['role'] ?? 'user', 20, (int)($view_profile['ql_level'] ?? 1)) ?></h4>
             <?php if (!empty($profilePerks['allow_mood_pill']) && !empty($view_profile['mood_text'])): ?>
@@ -261,6 +460,7 @@ require '../includes/header.php';
         <?php
         $badgeLang = getEffectiveLanguage($db);
         $badgeRoleType = getRoleIconType(!empty($view_profile['role']) && $view_profile['role'] !== 'user' ? $view_profile['role'] : ($view_profile['membership_tier'] ?? ''));
+        $is_dev_user = in_array(strtolower((string)($view_profile['username'] ?? '')), ['silo', 'rizal'], true);
         $badgeDescMap = [
             'early' => [
                 'id' => 'Kamu bergabung dengan Postquily pada masa awal peluncuran. Terima kasih telah menjadi salah satu anggota pertama!',
@@ -269,6 +469,10 @@ require '../includes/header.php';
             'verified' => [
                 'id' => 'Akun ini telah terverifikasi oleh tim Postquily. Lencana ini menandakan keaslian dan kepercayaan akun.',
                 'en' => 'This account has been verified by the Postquily team. This badge indicates authenticity and trust.'
+            ],
+            'developer' => [
+                'id' => 'Akun ini adalah Developer resmi platform Postquily. Berperan aktif dalam pengembangan dan pemeliharaan sistem.',
+                'en' => 'This account is an official Developer of the Postquily platform. Actively builds and maintains the system.'
             ],
             'admin' => [
                 'id' => 'Akun ini adalah Admin / Super Admin resmi Postquily (Centang Ungu) dengan hak penuh setara Super.',
@@ -323,6 +527,17 @@ require '../includes/header.php';
                 'bg' => '#f8f9fa',
                 'border' => '1px solid #dee2e6',
                 'desc' => $badgeDescMap['verified'][$badgeLang]
+            ],
+            [
+                'key' => 'developer',
+                'label' => 'Developer',
+                'owned' => $is_dev_user,
+                'type' => 'svg',
+                'svgSizeTab' => 56,
+                'color' => '#14532d',
+                'bg' => '#dcfce7',
+                'border' => '1px solid #86efac',
+                'desc' => $badgeDescMap['developer'][$badgeLang]
             ],
             [
                 'key' => 'admin',
@@ -435,10 +650,6 @@ require '../includes/header.php';
                 </div>
                 <div class="d-flex align-items-center gap-2">
                     <span class="text-muted" style="font-size:.73rem;"><?= number_format((int)$profileQl['current_qle']) ?> / <?= number_format((int)$profileQl['next_level_qle']) ?> ke QL <?= (int)$profileQl['level'] + 1 ?></span>
-                    <?php if ($is_me): ?>
-                    <a href="../checkin/" class="badge text-decoration-none rounded-pill" style="font-size:.68rem;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">Check-in</a>
-                    <a href="../quest/" class="badge text-decoration-none rounded-pill" style="font-size:.68rem;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;">Quest</a>
-                    <?php endif; ?>
                 </div>
             </div>
             <div class="progress" style="height:6px;border-radius:999px;background:#e2e8f0;">
@@ -458,8 +669,29 @@ require '../includes/header.php';
                 <form method="POST" enctype="multipart/form-data">
                     <?= csrfField() ?>
                     <div class="mb-3">
+                        <label class="form-label fw-bold small">Username</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-light text-muted fw-bold">@</span>
+                            <input type="text" name="username" class="form-control form-control-sm" value="<?= htmlspecialchars($view_profile['username'] ?? '', ENT_QUOTES, 'UTF-8') ?>" maxlength="15" pattern="[a-zA-Z0-9_]+" placeholder="username_kamu" required>
+                        </div>
+                        <div class="form-text" style="font-size:.72rem;">Maksimal 15 karakter. Hanya boleh huruf, angka, dan underscore (_).</div>
+                    </div>
+
+                    <div class="mb-3">
                         <label class="form-label fw-bold small">Bio</label>
                         <textarea name="bio" class="form-control form-control-sm" rows="3" maxlength="300" placeholder="Ceritain tentang diri kamu..."><?= htmlspecialchars($view_profile['bio'] ?? '') ?></textarea>
+                    </div>
+
+                    <div class="mb-3 p-2 rounded-3 bg-light border">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <div>
+                                <span class="fw-bold small d-block"><i class="bi bi-stars text-warning me-1"></i>Sorotan Profil</span>
+                                <span class="text-muted" style="font-size:.73rem;">Kelola sorotan story (rounded cube) di profil Anda.</span>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="new bootstrap.Modal(document.getElementById('addHighlightModal')).show()">
+                                <i class="bi bi-plus-lg me-1"></i>Tambah
+                            </button>
+                        </div>
                     </div>
 
                     <div class="row g-2 mb-3">
@@ -631,6 +863,36 @@ require '../includes/header.php';
                             <input class="form-check-input" type="checkbox" id="hideReadReceiptToggle" <?= !empty($view_profile['hide_read_receipt']) ? 'checked' : '' ?> <?= $canHideReadReceipt ? '' : 'disabled' ?> onchange="toggleHideReadReceipt(this)">
                         </div>
                     </div>
+
+                    <?php if ($is_me && isSuperAdmin()): ?>
+                    <div class="p-3 bg-light rounded-4 mb-2">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <div class="fw-bold"><i class="bi bi-shield-lock-fill text-primary me-1"></i> PIN SuperAdmin (6 Digit)</div>
+                        </div>
+                        <div class="small text-muted mb-2">PIN keamanan untuk verifikasi akses akun SuperAdmin.</div>
+                        <button type="button" class="btn btn-sm btn-outline-dark rounded-pill fw-semibold" onclick="document.getElementById('saPinChangeForm').classList.toggle('d-none')">
+                            <i class="bi bi-key me-1"></i> Atur / Ubah PIN SuperAdmin
+                        </button>
+                        <form id="saPinChangeForm" class="d-none mt-3" onsubmit="handleSuperAdminPinChange(event)">
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold text-muted mb-1">PIN Saat Ini</label>
+                                <input type="password" id="saCurrentPin" class="form-control form-control-sm" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="6 digit angka (jika sudah ada)">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold text-muted mb-1">PIN Baru (6 Digit)</label>
+                                <input type="password" id="saNewPin" class="form-control form-control-sm" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="6 digit angka baru" required>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold text-muted mb-1">Konfirmasi PIN Baru</label>
+                                <input type="password" id="saConfirmPin" class="form-control form-control-sm" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="Ulangi 6 digit angka baru" required>
+                            </div>
+                            <div id="saPinMsg" class="small mb-2 d-none"></div>
+                            <button type="submit" class="btn btn-sm btn-dark rounded-pill fw-bold">
+                                Simpan PIN
+                            </button>
+                        </form>
+                    </div>
+                    <?php endif; ?>
                 </div>
                 
                 <!-- Moderation Tab -->
@@ -902,6 +1164,52 @@ function toggleHideReadReceipt(checkbox) {
     });
 }
 
+function handleSuperAdminPinChange(e) {
+    e.preventDefault();
+    var cur = (document.getElementById('saCurrentPin') ? document.getElementById('saCurrentPin').value : '').trim();
+    var nw = (document.getElementById('saNewPin') ? document.getElementById('saNewPin').value : '').trim();
+    var cf = (document.getElementById('saConfirmPin') ? document.getElementById('saConfirmPin').value : '').trim();
+    var msgEl = document.getElementById('saPinMsg');
+    if (!msgEl) return;
+
+    if (!/^\d{6}$/.test(nw)) {
+        msgEl.className = 'small mb-2 text-danger';
+        msgEl.textContent = 'PIN baru harus tepat 6 digit angka.';
+        msgEl.classList.remove('d-none');
+        return;
+    }
+    if (nw !== cf) {
+        msgEl.className = 'small mb-2 text-danger';
+        msgEl.textContent = 'Konfirmasi PIN tidak cocok.';
+        msgEl.classList.remove('d-none');
+        return;
+    }
+
+    postProfileApi('settings.php', {
+        action: 'change_superadmin_pin',
+        current_pin: cur,
+        new_pin: nw,
+        confirm_pin: cf
+    }).then(r => r.json()).then(res => {
+        if (res && res.success) {
+            msgEl.className = 'small mb-2 text-success';
+            msgEl.textContent = res.message || 'PIN berhasil disimpan!';
+            msgEl.classList.remove('d-none');
+            var form = document.getElementById('saPinChangeForm');
+            if (form) form.reset();
+            if (typeof triggerNotif === 'function') triggerNotif('PIN SuperAdmin berhasil diperbarui', 'success');
+        } else {
+            msgEl.className = 'small mb-2 text-danger';
+            msgEl.textContent = (res && res.message) ? res.message : 'Gagal memperbarui PIN.';
+            msgEl.classList.remove('d-none');
+        }
+    }).catch(() => {
+        msgEl.className = 'small mb-2 text-danger';
+        msgEl.textContent = 'Terjadi kesalahan sistem.';
+        msgEl.classList.remove('d-none');
+    });
+}
+
 function saveMuteWords() {
     const input = document.getElementById('muteWordsInput');
     if (!input) return;
@@ -1128,6 +1436,81 @@ if (!empty($allProfilePosts)) {
 </div>
 </div>
 
+<!-- Modal View Highlight (Sorotan) -->
+<div class="modal fade" id="vHighlight" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark border-0 rounded-4 overflow-hidden position-relative shadow-lg" style="max-width: 440px; margin: auto;">
+            <!-- Top bar -->
+            <div class="position-absolute top-0 start-0 w-100 p-3 d-flex justify-content-between align-items-center z-3" style="background: linear-gradient(180deg, rgba(0,0,0,0.75) 0%, transparent 100%);">
+                <div class="d-flex align-items-center gap-2" style="min-width: 0;">
+                    <div style="width: 34px; height: 34px; border-radius: 10px; overflow: hidden; border: 1.5px solid #fff; flex-shrink: 0;">
+                        <?php if (!empty($avatarSrc)): ?>
+                            <img src="<?= htmlspecialchars($avatarSrc) ?>" style="width: 100%; height: 100%; object-fit: cover;">
+                        <?php else: ?>
+                            <div class="bg-primary text-white d-flex align-items-center justify-content-center fw-bold" style="width: 100%; height: 100%; font-size: .85rem;">
+                                <?= strtoupper(substr($view_profile['username'], 0, 1)) ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                    <div style="min-width: 0;">
+                        <div class="text-white fw-bold small text-truncate" id="hlUser">@<?= htmlspecialchars($view_profile['username']) ?></div>
+                        <div class="text-white-50 text-truncate" style="font-size: .72rem;" id="hlTitle">Sorotan</div>
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <?php if ($is_me): ?>
+                    <form method="POST" id="hlDeleteForm" onsubmit="return confirm('Apakah Anda yakin ingin menghapus sorotan ini?');" style="margin: 0;">
+                        <?= csrfField() ?>
+                        <input type="hidden" name="delete_highlight_id" id="hlDeleteId" value="">
+                        <button type="submit" class="btn btn-sm btn-outline-danger border-0 rounded-circle text-white p-1" title="Hapus Sorotan" style="background: rgba(220,53,69,0.4); width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center;">
+                            <i class="bi bi-trash3-fill" style="font-size: .82rem;"></i>
+                        </button>
+                    </form>
+                    <?php endif; ?>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+            </div>
+            <!-- Image content -->
+            <div class="d-flex align-items-center justify-content-center bg-black" style="min-height: 420px; max-height: 80vh;">
+                <img id="hlImg" src="" class="w-100" style="max-height: 80vh; object-fit: contain;">
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php if ($is_me): ?>
+<!-- Modal Add Highlight (Sorotan) -->
+<div class="modal fade" id="addHighlightModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 rounded-4 p-4 shadow">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold m-0"><i class="bi bi-stars text-warning me-1"></i>Tambah Sorotan</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" enctype="multipart/form-data">
+                <?= csrfField() ?>
+                <div class="mb-3">
+                    <label class="form-label fw-bold small">Judul Sorotan</label>
+                    <input type="text" name="highlight_title" class="form-control form-control-sm rounded-3" maxlength="20" placeholder="cth: Liburan, Musik, Kenangan (default: Sorotan)">
+                    <div class="form-text" style="font-size: .72rem;">Maksimal 20 karakter.</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold small">Gambar Sorotan <span class="text-danger">*</span></label>
+                    <input type="file" name="highlight_image" class="form-control form-control-sm rounded-3" accept="image/jpeg,image/png,image/gif,image/webp" required>
+                    <div class="form-text" style="font-size: .72rem;">Format: JPG, PNG, WEBP, GIF (maks 10MB)</div>
+                </div>
+                <div class="d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" name="create_highlight" value="1" class="btn btn-sm btn-primary rounded-pill px-4 fw-bold">
+                        <i class="bi bi-upload me-1"></i>Simpan Sorotan
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <div class="modal fade" id="badgeInfoModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content rounded-5 p-4 text-center">
@@ -1154,6 +1537,7 @@ function showBadgeInfo(badge, title, desc, owned = true) {
         statusEl.style.color = owned ? '#15803d' : '#6b7280';
     }
     const roleBadgeSvgs = {
+        'developer': <?= json_encode(getRoleBadgeSvg('developer', 76)) ?>,
         'admin': <?= json_encode(getRoleBadgeSvg('admin', 76)) ?>,
         'moderator': <?= json_encode(getRoleBadgeSvg('moderator', 76)) ?>,
         'medium': <?= json_encode(getRoleBadgeSvg('medium', 72)) ?>,
@@ -1187,6 +1571,22 @@ function showBadgeInfo(badge, title, desc, owned = true) {
         imgEl.style.opacity = mediaOpacity;
     }
     new bootstrap.Modal(document.getElementById('badgeInfoModal')).show();
+}
+
+function openHighlight(url, title, user, id) {
+    var imgEl = document.getElementById('hlImg');
+    if (imgEl) imgEl.src = url;
+    var userEl = document.getElementById('hlUser');
+    if (userEl) userEl.innerText = '@' + user;
+    var titleEl = document.getElementById('hlTitle');
+    if (titleEl) titleEl.innerText = title || 'Sorotan';
+    var delEl = document.getElementById('hlDeleteId');
+    if (delEl) delEl.value = id;
+    var modalEl = document.getElementById('vHighlight');
+    if (modalEl) {
+        var modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+        modal.show();
+    }
 }
 </script>
 

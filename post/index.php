@@ -60,7 +60,72 @@ while ($tr = $threadRes->fetchArray(SQLITE3_ASSOC)) {
     $threadReplies[] = $tr;
 }
 
-$page_title = 'Post by @' . $post['username'];
+// Clean text for SEO title & snippet
+$rawPostContent = (string)($post['content'] ?? '');
+if (function_exists('removeUrlFromText')) {
+    $rawPostContent = removeUrlFromText($rawPostContent);
+}
+$cleanPostText = trim(preg_replace('/\s+/', ' ', strip_tags($rawPostContent)) ?? '');
+if ($cleanPostText === '') {
+    $cleanPostText = 'Postingan oleh @' . $post['username'] . ' di Postquily.';
+}
+
+$siteUrl = function_exists('getSiteUrl') ? getSiteUrl() : 'https://postquily.com';
+$postRelativePath = function_exists('buildPostPath') ? buildPostPath($post, $db, '') : ('post/' . ($post['public_code'] ?: ('?id=' . (int)$post['id'])));
+$canonical_url = $siteUrl . '/' . ltrim($postRelativePath, '/');
+
+$shortSnippet = function_exists('mb_strimwidth') ? mb_strimwidth($cleanPostText, 0, 70, '...') : substr($cleanPostText, 0, 70);
+$page_title = 'Post';
+$meta_description = function_exists('mb_strimwidth') ? mb_strimwidth($cleanPostText, 0, 155, '...') : substr($cleanPostText, 0, 155);
+$meta_author = '@' . $post['username'];
+$og_type = 'article';
+
+// Resolve image for OpenGraph
+$postImg = '';
+if (!empty($post['image_url'])) {
+    $postImg = (string)$post['image_url'];
+} elseif (!empty($post['images_json'])) {
+    $decImgs = json_decode((string)$post['images_json'], true);
+    if (!empty($decImgs[0])) {
+        $postImg = (string)$decImgs[0];
+    }
+}
+if ($postImg === '' && !empty($post['avatar_url'])) {
+    $postImg = (string)$post['avatar_url'];
+}
+if ($postImg !== '') {
+    $og_image = preg_match('~^https?://~i', $postImg) ? $postImg : ($siteUrl . '/' . ltrim($postImg, '/'));
+}
+
+$pubIso = date('c', strtotime((string)($post['created_at'] ?? 'now')));
+$modIso = !empty($post['edited_at']) ? date('c', strtotime((string)$post['edited_at'])) : $pubIso;
+
+$json_ld = [
+    '@context' => 'https://schema.org',
+    '@type' => 'SocialMediaPosting',
+    'headline' => function_exists('mb_strimwidth') ? mb_strimwidth($cleanPostText, 0, 110, '...') : substr($cleanPostText, 0, 110),
+    'articleBody' => $cleanPostText,
+    'url' => $canonical_url,
+    'datePublished' => $pubIso,
+    'dateModified' => $modIso,
+    'author' => [
+        '@type' => 'Person',
+        'name' => (string)$post['username'],
+        'url' => $siteUrl . '/profile/' . rawurlencode((string)$post['username']),
+    ],
+    'publisher' => [
+        '@type' => 'Organization',
+        'name' => 'Postquily',
+        'url' => $siteUrl,
+        'logo' => [
+            '@type' => 'ImageObject',
+            'url' => $siteUrl . '/logo.png',
+        ],
+    ],
+];
+if (!empty($og_image)) {
+    $json_ld['image'] = $og_image;
+}
 
 require '../includes/header.php';
 ?>

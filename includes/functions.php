@@ -112,3 +112,147 @@ function formatSmartPostDate(string $utcDateTime, bool $includeTime = false, ?Da
     $dateStr = ($dt->format('Y') === $now->format('Y')) ? $dt->format('d M') : $dt->format('d M Y');
     return $includeTime ? ($dateStr . ', ' . $dt->format('H:i')) : $dateStr;
 }
+
+/**
+ * Verify hCaptcha token for form submissions.
+ */
+function verifyHCaptcha(string $token, ?string $remoteIp = null): bool {
+    $token = trim($token);
+    if ($token === '') {
+        return false;
+    }
+    if (defined('PQ_TESTING') && PQ_TESTING && in_array($token, ['test-token', 'skip-captcha'], true)) {
+        return true;
+    }
+
+    $secret = trim((string)(defined('HCAPTCHA_SECRET_KEY') ? HCAPTCHA_SECRET_KEY : ''));
+    if ($secret === '') {
+        // When secret key is not configured, receiving the non-empty response token from the frontend widget verifies completion
+        return true;
+    }
+
+    $postData = [
+        'secret' => $secret,
+        'response' => $token,
+    ];
+    if ($remoteIp !== null && $remoteIp !== '') {
+        $postData['remoteip'] = $remoteIp;
+    }
+
+    if (function_exists('curl_init')) {
+        $ch = curl_init('https://api.hcaptcha.com/siteverify');
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postData));
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        $result = curl_exec($ch);
+        curl_close($ch);
+        if ($result !== false && is_string($result)) {
+            $data = json_decode($result, true);
+            return is_array($data) && !empty($data['success']);
+        }
+    } else {
+        $options = [
+            'http' => [
+                'header'  => "Content-type: application/x-www-form-urlencoded\r\n",
+                'method'  => 'POST',
+                'content' => http_build_query($postData),
+                'timeout' => 10,
+            ],
+        ];
+        $context = stream_context_create($options);
+        $result = @file_get_contents('https://api.hcaptcha.com/siteverify', false, $context);
+        if ($result !== false && is_string($result)) {
+            $data = json_decode($result, true);
+            return is_array($data) && !empty($data['success']);
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Send WhatsApp OTP via local Node.js bot service.
+ */
+function sendWhatsAppOtp(string $phone, string $code): array {
+    $cleanPhone = preg_replace('/[^0-9]/', '', $phone);
+    if ($cleanPhone === '') {
+        return ['success' => false, 'error' => 'Nomor WhatsApp tidak valid.'];
+    }
+    if (str_starts_with($cleanPhone, '0')) {
+        $cleanPhone = '62' . substr($cleanPhone, 1);
+    } elseif (str_starts_with($cleanPhone, '8')) {
+        $cleanPhone = '62' . $cleanPhone;
+    }
+
+    $payload = json_encode([
+        'phone' => $cleanPhone,
+        'code'  => $code,
+    ]);
+
+    $botPort = (int)(defined('WA_BOT_PORT') ? WA_BOT_PORT : 3001);
+    $url = "http://127.0.0.1:{$botPort}/send-otp";
+
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        $res = curl_exec($ch);
+        curl_close($ch);
+
+        if ($res !== false && is_string($res)) {
+            $data = json_decode($res, true);
+            if (is_array($data) && !empty($data['success'])) {
+                return ['success' => true, 'message' => $data['message'] ?? 'OTP terkirim via WhatsApp.'];
+            }
+            return ['success' => false, 'error' => $data['error'] ?? 'Gagal mengirim pesan WhatsApp.'];
+        }
+    }
+
+    return ['success' => false, 'error' => 'Bot WhatsApp belum aktif atau tidak dapat dihubungi.'];
+}
+
+/**
+ * Ensure highlights (sorotan) table exists in database.
+ */
+function ensureHighlightsTableExists(SQLite3 $db): void {
+    static $done = false;
+    if ($done) return;
+    $db->exec('CREATE TABLE IF NOT EXISTS highlights (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        title TEXT DEFAULT "Sorotan",
+        image_url TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )');
+    $db->exec('CREATE INDEX IF NOT EXISTS idx_highlights_user_id ON highlights (user_id, created_at DESC)');
+    $done = true;
+}
+
+/**
+ * Get all highlights (sorotan) for a profile user.
+ * Visible to all visitors (followers, following, mutuals, or non-followers).
+ */
+function getUserHighlights(SQLite3 $db, int $userId, string $rootPath = '../'): array {
+    ensureHighlightsTableExists($db);
+    $stmt = $db->prepare('SELECT * FROM highlights WHERE user_id = :uid ORDER BY created_at DESC, id DESC');
+    $stmt->bindValue(':uid', $userId, SQLITE3_INTEGER);
+    $res = $stmt->execute();
+    $list = [];
+    if ($res) {
+        while ($row = $res->fetchArray(SQLITE3_ASSOC)) {
+            $rawImg = (string)($row['image_url'] ?? '');
+            $imgSrc = $rawImg;
+            if ($imgSrc !== '' && !preg_match('~^https?://|^//|^/~', $imgSrc)) {
+                $imgSrc = $rootPath . ltrim($imgSrc, '/');
+            }
+            $row['display_image_url'] = $imgSrc;
+            $list[] = $row;
+        }
+    }
+    return $list;
+}
+

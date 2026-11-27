@@ -99,6 +99,9 @@ if (authModalEl) {
     authModalEl.addEventListener('hidden.bs.modal', function () {
         hideQRLogin();
         hideResetPassword();
+        if (typeof window.regGoStep === 'function') {
+            window.regGoStep(1);
+        }
     });
 }
 
@@ -269,7 +272,19 @@ function postApiForm(endpoint, params) {
     });
 }
 window.postApiForm = postApiForm;
-function showAuthModal() { new bootstrap.Modal(document.getElementById('authModal')).show(); }
+function showAuthModal(tab) {
+    var modalEl = document.getElementById('authModal');
+    if (!modalEl) return;
+    var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+    if (tab === 'register' || tab === 'reg') {
+        var regBtn = document.querySelector('button[data-bs-target="#reg"]');
+        if (regBtn) {
+            bootstrap.Tab.getOrCreateInstance(regBtn).show();
+        }
+    }
+}
+window.showAuthModal = showAuthModal;
 function checkAuth(e) {
     if (!isLoggedIn) { if(e) e.preventDefault(); showAuthModal(); return false; }
     return true;
@@ -629,7 +644,7 @@ function openStory(url,user){
 }
 
 function triggerNotif(message, type = 'info', link = '') {
-    var iosTypes = ['like', 'comment', 'follow', 'post', 'dm'];
+    var iosTypes = ['like', 'comment', 'follow', 'post', 'dm', 'ping'];
     if (isDesktop && !iosTypes.includes(type)) {
         showNotyf(message, type === 'error' ? 'error' : 'success');
         return;
@@ -649,6 +664,7 @@ function triggerNotif(message, type = 'info', link = '') {
         'follow': { icon: 'bi-person-plus-fill', label: 'Follow', class: 'follow-icon' },
         'post': { icon: 'bi-rocket-takeoff-fill', label: 'New Post', class: 'post-icon' },
         'dm': { icon: 'bi-envelope-fill', label: 'Message', class: 'dm-icon' },
+        'ping': { icon: 'bi-telephone-fill', label: 'Ping DM', class: 'dm-icon' },
         'info': { icon: 'bi-bell-fill', label: 'Postquily', class: '' }
     };
     
@@ -795,29 +811,216 @@ if (isLoggedIn) {
     let lastNotifId = 0;
     let lastDmId = 0;
 
+    let currentActivePing = null;
+    let pingAudioCtx = null;
+    let pingRingInterval = null;
+    let pingAutoDismissTimer = null;
+    let pingDismissedIds = new Set();
+
+    function playPingRingtone() {
+        stopPingRingtone();
+        try {
+            const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtxClass) return;
+            pingAudioCtx = new AudioCtxClass();
+            if (pingAudioCtx.state === 'suspended') {
+                pingAudioCtx.resume().catch(() => {});
+            }
+
+            const ringBurst = () => {
+                if (!pingAudioCtx || pingAudioCtx.state === 'closed') return;
+                try {
+                    const now = pingAudioCtx.currentTime;
+                    const osc1 = pingAudioCtx.createOscillator();
+                    const osc2 = pingAudioCtx.createOscillator();
+                    const gain = pingAudioCtx.createGain();
+
+                    osc1.type = 'sine';
+                    osc2.type = 'sine';
+                    osc1.frequency.setValueAtTime(440, now);
+                    osc2.frequency.setValueAtTime(480, now);
+
+                    gain.gain.setValueAtTime(0, now);
+                    gain.gain.linearRampToValueAtTime(0.18, now + 0.05);
+                    gain.gain.setValueAtTime(0.18, now + 1.2);
+                    gain.gain.linearRampToValueAtTime(0, now + 1.25);
+
+                    osc1.connect(gain);
+                    osc2.connect(gain);
+                    gain.connect(pingAudioCtx.destination);
+
+                    osc1.start(now);
+                    osc2.start(now);
+                    osc1.stop(now + 1.26);
+                    osc2.stop(now + 1.26);
+
+                    if (window.navigator && window.navigator.vibrate) {
+                        window.navigator.vibrate([250, 100, 250, 600]);
+                    }
+                } catch (e) {}
+            };
+
+            ringBurst();
+            pingRingInterval = setInterval(ringBurst, 3000);
+        } catch (e) {}
+    }
+
+    function stopPingRingtone() {
+        if (pingRingInterval) {
+            clearInterval(pingRingInterval);
+            pingRingInterval = null;
+        }
+        if (pingAudioCtx) {
+            try {
+                pingAudioCtx.close().catch(() => {});
+            } catch (e) {}
+            pingAudioCtx = null;
+        }
+    }
+
+    function showIncomingPingCall(pingData) {
+        if (!pingData || !pingData.sender_username) return;
+        const pingId = Number(pingData.id || 0);
+        if (pingId > 0 && pingDismissedIds.has(pingId)) return;
+
+        const modal = document.getElementById('incomingPingCallModal');
+        if (!modal) return;
+        if (currentActivePing && currentActivePing.sender_username === pingData.sender_username && modal.classList.contains('active')) {
+            return;
+        }
+
+        currentActivePing = pingData;
+
+        const nameEl = document.getElementById('pingCallerName');
+        const statusEl = document.getElementById('pingCallStatusText');
+        const avatarImg = document.getElementById('pingCallerAvatarImg');
+        const avatarFallback = document.getElementById('pingCallerAvatarFallback');
+
+        if (nameEl) nameEl.textContent = '@' + pingData.sender_username;
+        if (statusEl) statusEl.innerHTML = '<span class="ping-ringing-dot"></span> Memanggil Anda di DM...';
+
+        const rootPath = (window.ROOT_PATH || '../');
+        if (pingData.sender_avatar && pingData.sender_avatar.trim() !== '') {
+            let avatarSrc = pingData.sender_avatar.trim();
+            if (!/^(https?:)?\/\//i.test(avatarSrc) && !avatarSrc.startsWith('/')) {
+                avatarSrc = rootPath + avatarSrc.replace(/^\/+/, '');
+            }
+            if (avatarImg) {
+                avatarImg.src = avatarSrc;
+                avatarImg.classList.remove('d-none');
+            }
+            if (avatarFallback) avatarFallback.classList.add('d-none');
+        } else {
+            if (avatarImg) avatarImg.classList.add('d-none');
+            if (avatarFallback) {
+                avatarFallback.classList.remove('d-none');
+                avatarFallback.textContent = (pingData.sender_username.charAt(0) || '?').toUpperCase();
+            }
+        }
+
+        modal.classList.add('active');
+        playPingRingtone();
+
+        clearTimeout(pingAutoDismissTimer);
+        pingAutoDismissTimer = setTimeout(() => {
+            dismissIncomingPingCall('timeout');
+        }, 28000);
+    }
+
+    function dismissIncomingPingCall(reason) {
+        stopPingRingtone();
+        clearTimeout(pingAutoDismissTimer);
+        const modal = document.getElementById('incomingPingCallModal');
+        if (modal) {
+            if (reason === 'timeout') {
+                const statusEl = document.getElementById('pingCallStatusText');
+                if (statusEl) statusEl.innerHTML = '<span class="text-muted">Panggilan tak terjawab</span>';
+                setTimeout(() => {
+                    modal.classList.remove('active');
+                    if (currentActivePing && currentActivePing.id) {
+                        pingDismissedIds.add(Number(currentActivePing.id));
+                    }
+                    currentActivePing = null;
+                }, 1200);
+                return;
+            }
+            modal.classList.remove('active');
+        }
+        if (currentActivePing && currentActivePing.id) {
+            pingDismissedIds.add(Number(currentActivePing.id));
+        }
+        currentActivePing = null;
+    }
+
+    function handlePingDeclineClick() {
+        const ping = currentActivePing;
+        dismissIncomingPingCall('decline');
+        if (ping && ping.id) {
+            postApiForm("ping_api.php", { action: "respond", ping_id: ping.id, response: "reject" }).catch(() => {});
+        }
+    }
+
+    function handlePingAcceptClick() {
+        const ping = currentActivePing;
+        dismissIncomingPingCall('accept');
+        if (ping && ping.id) {
+            postApiForm("ping_api.php", { action: "respond", ping_id: ping.id, response: "accept" }).catch(() => {});
+        }
+        const targetUser = ping ? ping.sender_username : '';
+        const rootPath = (window.ROOT_PATH || '../');
+        const targetLink = (ping && ping.link) ? ping.link : (rootPath + 'dm/?with=' + encodeURIComponent(targetUser));
+
+        const currentUrl = window.location.href;
+        const onSameDm = currentUrl.indexOf('/dm/') !== -1 && (currentUrl.indexOf('with=' + encodeURIComponent(targetUser)) !== -1 || currentUrl.indexOf('with=' + targetUser) !== -1);
+
+        if (onSameDm) {
+            const cw = document.getElementById('chatWindow');
+            if (cw) cw.scrollTop = cw.scrollHeight;
+            const inp = document.getElementById('dmContent');
+            if (inp) inp.focus();
+        } else {
+            window.location.href = targetLink;
+        }
+    }
+
+    window.showIncomingPingCall = showIncomingPingCall;
+    window.dismissIncomingPingCall = dismissIncomingPingCall;
+    window.handlePingDeclineClick = handlePingDeclineClick;
+    window.handlePingAcceptClick = handlePingAcceptClick;
+
     function checkNotifications() {
         fetch(API_PATH + "notif.php").then(r => r.json()).then(data => {
             if (data && data.id && data.id > lastNotifId) {
                 lastNotifId = data.id;
                 const type = data.type || "info";
                 const link = data.link || "";
-                triggerNotif(data.message, type, link);
+                if (type === "ping") {
+                    checkDMs();
+                } else {
+                    triggerNotif(data.message, type, link);
+                }
             }
-        });
+        }).catch(() => {});
     }
 
     function checkDMs() {
         postApiForm("dm_api.php", {}).then(r => r.json()).then(data => {
-            if (data && data.id && data.id > lastDmId) {
-                lastDmId = data.id;
-                triggerNotif(data.message, "dm", data.link);
+            if (!data) return;
+            if (data.ping && typeof showIncomingPingCall === 'function') {
+                showIncomingPingCall(data.ping);
             }
-        });
+            if (data.id && data.id > lastDmId) {
+                lastDmId = data.id;
+                if (!data.is_ping) {
+                    triggerNotif(data.message, "dm", data.link);
+                }
+            }
+        }).catch(() => {});
     }
 
     window.checkNotifications = checkNotifications;
     window.checkDMs = checkDMs;
-    setInterval(() => { checkNotifications(); checkDMs(); }, 5000);
+    setInterval(() => { checkNotifications(); checkDMs(); }, 4000);
     checkNotifications();
     checkDMs();
 }
@@ -1651,6 +1854,204 @@ function resetSavePassword() {
     });
 }
 
+// ---------------------------------------------------------------------------
+// Register Stepper Timeline ("Join Postquily" Registration Flow)
+// ---------------------------------------------------------------------------
+window.regCurrentStep = 1;
+
+window.regGoStep = function(targetStep) {
+    targetStep = parseInt(targetStep, 10);
+    if (isNaN(targetStep) || targetStep < 1 || targetStep > 3) return;
+
+    // Hide all step panes, activate target pane
+    document.querySelectorAll('.reg-step-pane').forEach(function(pane) {
+        pane.classList.remove('active');
+    });
+    var targetPane = document.getElementById('regPane' + targetStep);
+    if (targetPane) targetPane.classList.add('active');
+
+    // Update progress bar
+    var progressPct = ((targetStep - 1) / 2) * 100;
+    var bar = document.getElementById('regTimelineBar');
+    if (bar) bar.style.width = progressPct + '%';
+
+    // Update timeline step nodes
+    for (var i = 1; i <= 3; i++) {
+        var node = document.getElementById('regStepNode' + i);
+        if (!node) continue;
+        node.classList.remove('active', 'done');
+        if (i === targetStep) {
+            node.classList.add('active');
+        } else if (i < targetStep) {
+            node.classList.add('done');
+        }
+    }
+
+    window.regCurrentStep = targetStep;
+
+    // Update summary preview on Step 3
+    if (targetStep === 3) {
+        var u = (document.getElementById('regUsername') ? document.getElementById('regUsername').value : '').trim();
+        var e = (document.getElementById('regEmail') ? document.getElementById('regEmail').value : '').trim();
+        var d = (document.getElementById('regDob') ? document.getElementById('regDob').value : '').trim();
+        var sumU = document.getElementById('regSummaryUsername');
+        var sumE = document.getElementById('regSummaryEmail');
+        var sumD = document.getElementById('regSummaryDob');
+        if (sumU) sumU.textContent = u ? '@' + u : '-';
+        if (sumE) sumE.textContent = e || '-';
+        if (sumD) sumD.textContent = d || '-';
+    }
+};
+
+window.regNextStep = function(currentStep) {
+    if (window.regValidateStep(currentStep)) {
+        window.regGoStep(currentStep + 1);
+    }
+};
+
+window.regPrevStep = function(currentStep) {
+    window.regGoStep(currentStep - 1);
+};
+
+window.regTimelineGo = function(targetStep) {
+    targetStep = parseInt(targetStep, 10);
+    if (isNaN(targetStep) || targetStep < 1 || targetStep > 3) return;
+    if (targetStep === window.regCurrentStep) return;
+
+    // If moving forward, validate all preceding steps
+    if (targetStep > window.regCurrentStep) {
+        for (var s = window.regCurrentStep; s < targetStep; s++) {
+            if (!window.regValidateStep(s)) {
+                return;
+            }
+        }
+    }
+    window.regGoStep(targetStep);
+};
+
+window.regValidateStep = function(step) {
+    var errBox = document.getElementById('regError' + step);
+    var showErr = function(msg) {
+        if (errBox) {
+            errBox.textContent = msg;
+            errBox.classList.remove('d-none');
+        }
+    };
+    var clearErr = function() {
+        if (errBox) {
+            errBox.textContent = '';
+            errBox.classList.add('d-none');
+        }
+    };
+
+    clearErr();
+
+    if (step === 1) {
+        var uInp = document.getElementById('regUsername');
+        var eInp = document.getElementById('regEmail');
+        var uVal = (uInp ? uInp.value : '').trim();
+        var eVal = (eInp ? eInp.value : '').trim();
+
+        if (!uVal) {
+            showErr('Username tidak boleh kosong.');
+            if (uInp) uInp.focus();
+            return false;
+        }
+        if (uVal.length > 10) {
+            showErr('Username maksimal 10 karakter.');
+            if (uInp) uInp.focus();
+            return false;
+        }
+        if (!/^[a-zA-Z0-9_]+$/.test(uVal)) {
+            showErr('Username hanya boleh berisi huruf, angka, dan garis bawah (_).');
+            if (uInp) uInp.focus();
+            return false;
+        }
+        if (!eVal) {
+            showErr('Email tidak boleh kosong.');
+            if (eInp) eInp.focus();
+            return false;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(eVal)) {
+            showErr('Format alamat email tidak valid.');
+            if (eInp) eInp.focus();
+            return false;
+        }
+        return true;
+    }
+
+    if (step === 2) {
+        var pInp = document.getElementById('regPassword');
+        var dInp = document.getElementById('regDob');
+        var pVal = pInp ? pInp.value : '';
+        var dVal = dInp ? dInp.value : '';
+
+        if (!pVal) {
+            showErr('Password tidak boleh kosong.');
+            if (pInp) pInp.focus();
+            return false;
+        }
+        if (pVal.length < 6) {
+            showErr('Password minimal 6 karakter.');
+            if (pInp) pInp.focus();
+            return false;
+        }
+        if (!dVal) {
+            showErr('Silakan pilih tahun kelahiran.');
+            if (dInp) dInp.focus();
+            return false;
+        }
+        return true;
+    }
+
+    if (step === 3) {
+        var waOpt = document.getElementById('verifWaOpt');
+        if (waOpt && waOpt.checked) {
+            var phone = (document.getElementById('regPhoneInput') ? document.getElementById('regPhoneInput').value : '').trim();
+            var otp = (document.getElementById('regWaOtpInput') ? document.getElementById('regWaOtpInput').value : '').trim();
+            if (!phone || phone.replace(/\D/g, '').length < 9) {
+                showErr('Nomor WhatsApp wajib diisi (minimal 9 digit).');
+                return false;
+            }
+            if (!otp || otp.length !== 6 || !/^\d{6}$/.test(otp)) {
+                showErr('Kode OTP WhatsApp harus berupa 6 digit angka.');
+                return false;
+            }
+        }
+        return true;
+    }
+
+    return true;
+};
+
+window.toggleRegPasswordVisibility = function() {
+    var pInp = document.getElementById('regPassword');
+    var icon = document.getElementById('regPwToggleIcon');
+    if (!pInp) return;
+    if (pInp.type === 'password') {
+        pInp.type = 'text';
+        if (icon) { icon.classList.remove('bi-eye'); icon.classList.add('bi-eye-slash'); }
+    } else {
+        pInp.type = 'password';
+        if (icon) { icon.classList.remove('bi-eye-slash'); icon.classList.add('bi-eye'); }
+    }
+};
+
+document.addEventListener('DOMContentLoaded', function() {
+    var regForm = document.getElementById('regMainForm');
+    if (regForm) {
+        regForm.addEventListener('submit', function(e) {
+            for (var s = 1; s <= 3; s++) {
+                if (!window.regValidateStep(s)) {
+                    e.preventDefault();
+                    window.regGoStep(s);
+                    return false;
+                }
+            }
+        });
+    }
+});
+
 var _bottomNavTimer = null;
 var _bottomNavCleanupTimer = null;
 
@@ -1930,3 +2331,259 @@ document.addEventListener('click', function(e) {
         }
     }
 });
+
+// ── Discord-Style Profile Hover Popover (Desktop / PC Only on Home Feed) ──
+(function () {
+    function isDesktopPc() {
+        if (window.innerWidth < 1024) return false;
+        if (!window.matchMedia) return true;
+        return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    }
+
+    var popover = null;
+    var hoverTimer = null;
+    var hideTimer = null;
+    var currentUsername = null;
+    var activeTrigger = null;
+    var cache = {};
+
+    function isFeedAvailable() {
+        return !!document.getElementById('feed-container');
+    }
+
+    function getPopoverEl() {
+        if (!popover) {
+            popover = document.createElement('div');
+            popover.id = 'discordProfilePopover';
+            popover.className = 'discord-profile-popover';
+            document.body.appendChild(popover);
+
+            popover.addEventListener('mouseenter', function () {
+                cancelHide();
+            });
+            popover.addEventListener('mouseleave', function () {
+                scheduleHide();
+            });
+        }
+        return popover;
+    }
+
+    function clearTimers() {
+        if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    }
+
+    function cancelHide() {
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    }
+
+    function scheduleHide() {
+        clearTimers();
+        hideTimer = setTimeout(function () {
+            hidePopover();
+        }, 250);
+    }
+
+    function hidePopover() {
+        clearTimers();
+        if (popover) {
+            popover.classList.remove('active');
+        }
+        currentUsername = null;
+        activeTrigger = null;
+    }
+
+    function positionPopover(trigger) {
+        if (!popover || !trigger) return;
+        var rect = trigger.getBoundingClientRect();
+        var popWidth = 320;
+        var popHeight = popover.offsetHeight || 320;
+
+        // Preferred placement: to the right of the avatar
+        var left = rect.right + 12;
+        var top = rect.top - 8;
+
+        // If overflows right edge, place to the left of avatar
+        if (left + popWidth > window.innerWidth - 16) {
+            left = rect.left - popWidth - 12;
+        }
+
+        // Clamp inside screen bounds horizontally
+        if (left < 16) {
+            left = Math.max(16, rect.left);
+        }
+        if (left + popWidth > window.innerWidth - 16) {
+            left = window.innerWidth - popWidth - 16;
+        }
+
+        // Clamp inside screen bounds vertically
+        if (top + popHeight > window.innerHeight - 16) {
+            top = window.innerHeight - popHeight - 16;
+        }
+        if (top < 16) {
+            top = 16;
+        }
+
+        popover.style.left = Math.round(left) + 'px';
+        popover.style.top = Math.round(top) + 'px';
+    }
+
+    function getSkeletonHtml() {
+        return '<div class="dhc-card dhc-skeleton">' +
+            '<div class="dhc-skel-banner"></div>' +
+            '<div class="dhc-skel-avatar"></div>' +
+            '<div style="padding:10px 14px 14px;">' +
+                '<div class="dhc-skel-line" style="width:55%;height:16px;"></div>' +
+                '<div class="dhc-skel-line" style="width:40%;height:10px;"></div>' +
+                '<div class="dhc-skel-line" style="width:100%;height:45px;margin-top:10px;border-radius:10px;"></div>' +
+                '<div class="dhc-skel-line" style="width:100%;height:38px;margin-top:8px;border-radius:10px;"></div>' +
+            '</div>' +
+        '</div>';
+    }
+
+    function showPopover(trigger, username) {
+        if (!isDesktopPc() || !isFeedAvailable()) return;
+        currentUsername = username;
+        activeTrigger = trigger;
+        var el = getPopoverEl();
+
+        if (cache[username]) {
+            el.innerHTML = cache[username];
+            positionPopover(trigger);
+            el.classList.add('active');
+        } else {
+            el.innerHTML = getSkeletonHtml();
+            positionPopover(trigger);
+            el.classList.add('active');
+
+            var apiBase = window.API_PATH || '/api/';
+            fetch(apiBase + 'user_popover.php?u=' + encodeURIComponent(username))
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    if (data && data.success && data.html) {
+                        cache[username] = data.html;
+                        if (currentUsername === username && el.classList.contains('active')) {
+                            el.innerHTML = data.html;
+                            positionPopover(activeTrigger || trigger);
+                        }
+                    } else if (currentUsername === username) {
+                        hidePopover();
+                    }
+                })
+                .catch(function () {
+                    if (currentUsername === username) hidePopover();
+                });
+        }
+    }
+
+    document.addEventListener('mouseover', function (e) {
+        if (!isDesktopPc() || !isFeedAvailable()) return;
+        var trigger = e.target.closest('.user-avatar-popover-trigger');
+        if (!trigger) return;
+
+        var username = trigger.getAttribute('data-popover-username');
+        if (!username) return;
+
+        cancelHide();
+        if (currentUsername === username && popover && popover.classList.contains('active')) {
+            return;
+        }
+
+        clearTimers();
+        hoverTimer = setTimeout(function () {
+            showPopover(trigger, username);
+        }, 220);
+    });
+
+    document.addEventListener('mouseout', function (e) {
+        if (!isDesktopPc() || !isFeedAvailable()) return;
+        var trigger = e.target.closest('.user-avatar-popover-trigger');
+        if (!trigger) return;
+
+        var related = e.relatedTarget;
+        if (related && trigger.contains(related)) return;
+
+        scheduleHide();
+    });
+
+    window.addEventListener('scroll', function () {
+        if (popover && popover.classList.contains('active')) {
+            hidePopover();
+        }
+    }, { passive: true });
+
+    window.addEventListener('resize', function () {
+        if (popover && popover.classList.contains('active')) {
+            if (!isDesktopPc() || !isFeedAvailable()) {
+                hidePopover();
+            } else if (activeTrigger) {
+                positionPopover(activeTrigger);
+            }
+        }
+    });
+})();
+
+// Q&A (Tanya Jawab) Interactions
+window.openQaAnswerSection = function(postId) {
+    if (typeof checkAuth === 'function' && !checkAuth()) return;
+    var section = document.getElementById('comments-post-' + postId);
+    if (section && section.style.display === 'none') {
+        section.style.display = 'block';
+    }
+    setTimeout(function() {
+        var input = document.getElementById('qa-input-' + postId);
+        if (input) {
+            input.focus();
+            input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            input.style.boxShadow = '0 0 0 3px rgba(124, 58, 237, 0.25)';
+            input.style.borderColor = '#7c3aed';
+            setTimeout(function() {
+                input.style.boxShadow = '';
+                input.style.borderColor = '';
+            }, 1800);
+        }
+    }, 120);
+};
+
+window.toggleQaPostStatus = function(postId, newStatus) {
+    if (typeof checkAuth === 'function' && !checkAuth()) return;
+    postApiForm('qa_action.php', { action: 'toggle_status', post_id: postId, status: newStatus })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data && data.success) {
+                if (typeof notyf !== 'undefined') {
+                    notyf.success(data.message || 'Status pertanyaan diperbarui!');
+                }
+                setTimeout(function() { window.location.reload(); }, 600);
+            } else {
+                var msg = (data && data.message) ? data.message : 'Gagal memperbarui status pertanyaan.';
+                if (typeof notyf !== 'undefined') { notyf.error(msg); }
+                else { alert(msg); }
+            }
+        })
+        .catch(function() {
+            if (typeof notyf !== 'undefined') notyf.error('Terjadi kesalahan jaringan.');
+        });
+};
+
+window.toggleQaSolution = function(postId, commentId, isSolution) {
+    if (typeof checkAuth === 'function' && !checkAuth()) return;
+    postApiForm('qa_action.php', { action: 'mark_solution', post_id: postId, comment_id: commentId, is_solution: isSolution })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data && data.success) {
+                if (typeof notyf !== 'undefined') {
+                    notyf.success(data.message || 'Solusi berhasil diperbarui!');
+                }
+                setTimeout(function() { window.location.reload(); }, 600);
+            } else {
+                var msg = (data && data.message) ? data.message : 'Gagal menandai solusi.';
+                if (typeof notyf !== 'undefined') { notyf.error(msg); }
+                else { alert(msg); }
+            }
+        })
+        .catch(function() {
+            if (typeof notyf !== 'undefined') notyf.error('Terjadi kesalahan jaringan.');
+        });
+};
+

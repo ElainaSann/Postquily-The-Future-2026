@@ -171,8 +171,8 @@ function isQlAdminBypassUser(SQLite3 $db, int $userId): bool {
         return false;
     }
     $role = strtolower(trim((string)($row['role'] ?? '')));
-    // Strictly Admin badges ONLY ('admin' / 'superadmin'). Super, Medium, and Basic cannot bypass.
-    return in_array($role, ['admin', 'superadmin'], true);
+    // Strictly Admin & Developer badges ONLY ('admin' / 'superadmin' / 'developer').
+    return in_array($role, ['admin', 'superadmin', 'developer'], true);
 }
 
 function hasUserCheckedInDate(SQLite3 $db, int $userId, string $dateStr): bool {
@@ -1041,11 +1041,14 @@ function renderQlTimezoneBoxHtml(array $tzInfo, bool $isLoggedIn): string {
     $disPlus = ($isIndo && $curTz !== 'Asia/Jayapura') ? '' : 'disabled';
     $adminBadge = function_exists('getRoleBadgeSvg') ? getRoleBadgeSvg('admin', 15) : '';
 
+    $wibClass = 'ql-tz-btn' . ($isIndo ? ' active' : '');
+    $utcClass = 'ql-tz-btn' . (!$isIndo ? ' active' : '');
+
     $wibStyle = $isIndo
-        ? 'background:#0f172a;color:#ffffff;box-shadow:0 1px 2px rgba(15,23,42,.14);'
+        ? 'background:#7c3aed;color:#ffffff;box-shadow:0 1px 2px rgba(124,58,237,.25);'
         : 'background:transparent;color:#475569;';
     $utcStyle = !$isIndo
-        ? 'background:#0f172a;color:#ffffff;box-shadow:0 1px 2px rgba(15,23,42,.14);'
+        ? 'background:#7c3aed;color:#ffffff;box-shadow:0 1px 2px rgba(124,58,237,.25);'
         : 'background:transparent;color:#475569;';
 
     $minusStyle = $disMinus !== ''
@@ -1055,20 +1058,26 @@ function renderQlTimezoneBoxHtml(array $tzInfo, bool $isLoggedIn): string {
         ? 'color:#cbd5e1;background:#f8fafc;cursor:not-allowed;'
         : 'color:#0f172a;background:#ffffff;cursor:pointer;';
 
-    $html = '<div class="ql-tz-admin-panel" style="background:#ffffff;border:1px solid #e2e8f0;border-top:2px solid #7c3aed;border-radius:14px;padding:12px 14px;margin-bottom:14px;">'
+    $html = '<style>
+.ql-tz-btn{border:none;border-radius:6px;padding:4px 12px;font-size:.73rem;font-weight:700;cursor:pointer;transition:background .15s ease,color .15s ease,box-shadow .15s ease}
+.ql-tz-btn.active{background:#7c3aed;color:#ffffff;box-shadow:0 1px 2px rgba(124,58,237,.25)}
+.ql-tz-btn.active:hover{background:#6d28d9 !important;color:#ffffff !important}
+.ql-tz-btn:not(.active):hover{background:#ede9fe !important;color:#6d28d9 !important}
+</style>'
+        . '<div class="ql-tz-admin-panel" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:12px 14px;margin-bottom:14px;">'
         . '<div class="d-flex align-items-center justify-content-between flex-wrap gap-2" style="padding-bottom:9px;border-bottom:1px solid #f1f5f9;">'
         . '  <div class="d-flex align-items-center flex-wrap gap-2">'
-        . '    <span class="d-inline-flex align-items-center gap-1" style="font-size:.69rem;letter-spacing:.06em;font-weight:800;color:#6d28d9;text-transform:uppercase;">' . $adminBadge . 'Zona Reset QL</span>'
+        . '    <span class="d-inline-flex align-items-center gap-1" style="font-size:.69rem;letter-spacing:.06em;font-weight:800;color:#6d28d9;">' . $adminBadge . 'Zona Reset QL</span>'
         . '    <span style="color:#cbd5e1;">|</span>'
         . '    <span style="font-size:.78rem;font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums;">' . $code . ' <span style="font-weight:500;color:#64748b;">(' . $offset . ')</span></span>'
         . '    <span style="font-size:.74rem;color:#64748b;font-variant-numeric:tabular-nums;">' . $weekdayName . ' (Hari ' . $weekdayNum . '/7) · ' . $localTime . '</span>'
         . '  </div>'
-        . '  <span style="background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe;border-radius:6px;padding:2px 8px;font-size:.68rem;font-weight:700;letter-spacing:.02em;">Admin Badges Only</span>'
+        . '  <span style="background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe;border-radius:999px;padding:2px 9px;font-size:.68rem;font-weight:700;letter-spacing:.02em;">Admin Badges Only</span>'
         . '</div>'
         . '<div class="d-flex align-items-center justify-content-between flex-wrap gap-2" style="padding-top:10px;">'
         . '  <div class="d-inline-flex align-items-center" style="background:#f1f5f9;border:1px solid #e2e8f0;border-radius:9px;padding:3px;gap:3px;">'
-        . '    <button type="button" style="border:none;border-radius:6px;padding:4px 12px;font-size:.73rem;font-weight:700;cursor:pointer;' . $wibStyle . '" onclick="changeQlTimezone(\'Asia/Jakarta\', \'\')">WIB (ID)</button>'
-        . '    <button type="button" style="border:none;border-radius:6px;padding:4px 12px;font-size:.73rem;font-weight:700;cursor:pointer;' . $utcStyle . '" onclick="changeQlTimezone(\'UTC\', \'\')">UTC</button>'
+        . '    <button type="button" class="' . $wibClass . '" style="' . $wibStyle . '" onclick="changeQlTimezone(\'Asia/Jakarta\', \'\')">WIB (ID)</button>'
+        . '    <button type="button" class="' . $utcClass . '" style="' . $utcStyle . '" onclick="changeQlTimezone(\'UTC\', \'\')">UTC</button>'
         . '  </div>'
         . '  <div class="d-flex align-items-center gap-2">'
         . '    <span style="font-size:.71rem;font-weight:600;color:#64748b;">Shift WITA/WIT</span>'

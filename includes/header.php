@@ -21,14 +21,85 @@ if (isset($_SESSION['user_id'])) {
 }
 $effective_lang = function_exists('getEffectiveLanguage') ? getEffectiveLanguage($db) : 'id';
 $effective_tz = function_exists('getEffectiveTimezone') ? getEffectiveTimezone() : 'Asia/Jakarta';
+
+$siteUrl = function_exists('getSiteUrl') ? getSiteUrl() : 'https://postquily.com';
+$pageTitleClean = trim((string)($page_title ?? ''));
+if ($pageTitleClean === '' || $pageTitleClean === 'Home') {
+    $seoTitle = 'Postquily';
+} else {
+    $seoTitle = $pageTitleClean;
+}
+
+$seoDesc = trim((string)($meta_description ?? ''));
+if ($seoDesc === '') {
+    $seoDesc = 'Postquily adalah platform media sosial untuk berbagi cerita, berdiskusi di faksi, check-in harian, dan berinteraksi secara real-time.';
+}
+$seoDesc = function_exists('mb_strimwidth') ? mb_strimwidth(strip_tags($seoDesc), 0, 160, '...') : substr(strip_tags($seoDesc), 0, 160);
+
+$seoCanonical = trim((string)($canonical_url ?? ''));
+if ($seoCanonical === '') {
+    $reqUri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+    $seoCanonical = $siteUrl . rtrim($reqUri, '/');
+    if ($seoCanonical === $siteUrl) {
+        $seoCanonical .= '/';
+    }
+}
+
+$seoOgType = !empty($og_type) ? (string)$og_type : 'website';
+
+$seoOgImage = trim((string)($og_image ?? ''));
+if ($seoOgImage === '') {
+    $seoOgImage = $siteUrl . '/logo.png';
+} elseif (!preg_match('~^https?://~i', $seoOgImage)) {
+    $seoOgImage = $siteUrl . '/' . ltrim($seoOgImage, '/');
+}
+
+$isNoIndex = !empty($noindex) || (isset($current_page) && in_array($current_page, ['admin', 'security', 'settings'], true));
 ?>
 <!DOCTYPE html>
-<html lang="<?= htmlspecialchars($effective_lang) ?>">
+<html lang="<?= htmlspecialchars($effective_lang) ?>" prefix="og: https://ogp.me/ns#">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="csrf-token" content="<?= htmlspecialchars(getCsrfToken(), ENT_QUOTES, 'UTF-8') ?>">
-    <title>Postquily</title>
+    <title><?= htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') ?></title>
+    <meta name="title" content="<?= htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') ?>">
+    <meta name="description" content="<?= htmlspecialchars($seoDesc, ENT_QUOTES, 'UTF-8') ?>">
+    <?php if (!empty($meta_keywords)): ?>
+    <meta name="keywords" content="<?= htmlspecialchars((string)$meta_keywords, ENT_QUOTES, 'UTF-8') ?>">
+    <?php endif; ?>
+    <?php if (!empty($meta_author)): ?>
+    <meta name="author" content="<?= htmlspecialchars((string)$meta_author, ENT_QUOTES, 'UTF-8') ?>">
+    <?php endif; ?>
+    <?php if ($isNoIndex): ?>
+    <meta name="robots" content="noindex, nofollow">
+    <?php else: ?>
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+    <?php endif; ?>
+    <link rel="canonical" href="<?= htmlspecialchars($seoCanonical, ENT_QUOTES, 'UTF-8') ?>">
+
+    <!-- Open Graph / Facebook / WhatsApp -->
+    <meta property="og:type" content="<?= htmlspecialchars($seoOgType, ENT_QUOTES, 'UTF-8') ?>">
+    <meta property="og:url" content="<?= htmlspecialchars($seoCanonical, ENT_QUOTES, 'UTF-8') ?>">
+    <meta property="og:site_name" content="Postquily">
+    <meta property="og:title" content="<?= htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') ?>">
+    <meta property="og:description" content="<?= htmlspecialchars($seoDesc, ENT_QUOTES, 'UTF-8') ?>">
+    <meta property="og:image" content="<?= htmlspecialchars($seoOgImage, ENT_QUOTES, 'UTF-8') ?>">
+    <meta property="og:locale" content="<?= $effective_lang === 'en' ? 'en_US' : 'id_ID' ?>">
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:url" content="<?= htmlspecialchars($seoCanonical, ENT_QUOTES, 'UTF-8') ?>">
+    <meta name="twitter:title" content="<?= htmlspecialchars($seoTitle, ENT_QUOTES, 'UTF-8') ?>">
+    <meta name="twitter:description" content="<?= htmlspecialchars($seoDesc, ENT_QUOTES, 'UTF-8') ?>">
+    <meta name="twitter:image" content="<?= htmlspecialchars($seoOgImage, ENT_QUOTES, 'UTF-8') ?>">
+
+    <?php if (!empty($json_ld)): ?>
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+    <?= json_encode($json_ld, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) ?>
+    </script>
+    <?php endif; ?>
     <script<?= function_exists('cspNonce') ? ' nonce="' . htmlspecialchars(cspNonce(), ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
     window.POSTQUILY_CSRF = <?= json_encode(getCsrfToken(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     window.getCsrfToken = function() {
@@ -136,6 +207,41 @@ $effective_tz = function_exists('getEffectiveTimezone') ? getEffectiveTimezone()
         </div>
     </div>
     <button type="button" class="ios-close" onclick="closeAiMigrationNotif()" aria-label="Close">&times;</button>
+</div>
+
+<!-- Incoming Ping Call Modal (Telepon Masuk DM) -->
+<div id="incomingPingCallModal" class="ping-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="pingCallerName">
+    <div class="ping-call-card" onclick="event.stopPropagation()">
+        <div class="ping-call-header">
+            <i class="bi bi-telephone-fill"></i> Panggilan Masuk (Ping DM)
+        </div>
+        <div class="ping-avatar-wrap">
+            <div id="pingCallerAvatarContainer" style="position:relative;z-index:2;display:flex;align-items:center;justify-content:center;">
+                <div class="ping-avatar-img modern-avatar" id="pingCallerAvatarFallback" style="font-size:2rem;">?</div>
+                <img id="pingCallerAvatarImg" src="" alt="Caller" class="ping-avatar-img d-none">
+            </div>
+        </div>
+        <h4 id="pingCallerName" class="ping-call-name">@username</h4>
+        <div class="ping-call-status" id="pingCallStatusText">
+            <span class="ping-ringing-dot"></span> Memanggil Anda di DM...
+        </div>
+        <div class="ping-call-actions">
+            <!-- Tombol Tolak -->
+            <button type="button" class="ping-btn ping-btn-decline" id="pingBtnDecline" onclick="handlePingDeclineClick()" aria-label="Tolak Panggilan">
+                <div class="ping-btn-icon">
+                    <i class="bi bi-telephone-x-fill"></i>
+                </div>
+                <span class="ping-btn-label">Tolak</span>
+            </button>
+            <!-- Tombol Terima -->
+            <button type="button" class="ping-btn ping-btn-accept" id="pingBtnAccept" onclick="handlePingAcceptClick()" aria-label="Terima Panggilan">
+                <div class="ping-btn-icon">
+                    <i class="bi bi-telephone-fill"></i>
+                </div>
+                <span class="ping-btn-label">Terima</span>
+            </button>
+        </div>
+    </div>
 </div>
 
 <div id="iosContextMenu" class="ios-context-menu">
@@ -321,7 +427,7 @@ endif; ?>
         <?php else: ?>
         <a href="#" class="nav-link-item" data-bs-toggle="modal" data-bs-target="#authModal">
             <i class="bi bi-person-circle"></i><span>Profile</span></a>
-        <button class="btn btn-primary w-100 rounded-pill py-2 fw-bold mt-3 d-none d-lg-block shadow-sm" data-bs-toggle="modal" data-bs-target="#authModal">
+        <button class="btn btn-primary w-100 rounded-pill py-2 fw-bold mt-3 mb-2 d-none d-lg-block shadow-sm" data-bs-toggle="modal" data-bs-target="#authModal">
             Join Now</button>
         <?php endif; ?>
     </div>
@@ -343,7 +449,7 @@ endif; ?>
         </ul>
     </div>
     <?php else: ?>
-    <div class="mb-4"><button class="btn btn-outline-dark w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#authModal">Login</button></div>
+    <div class="mb-4 mt-2"><button class="btn btn-outline-dark w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#authModal">Login</button></div>
     <?php endif; ?>
 </div>
 

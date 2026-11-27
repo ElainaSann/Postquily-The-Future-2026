@@ -278,6 +278,7 @@ function isPremiumUser(SQLite3 $db, int $userId): bool {
 }
 
 function getRoleIconType(string $role): string {
+    if ($role === 'developer') return 'developer';
     if (in_array($role, ['admin', 'superadmin'], true)) return 'admin';
     if (in_array($role, ['moderator', 'super'], true)) return 'moderator';
     if ($role === 'medium') return 'medium';
@@ -286,6 +287,12 @@ function getRoleIconType(string $role): string {
 }
 
 function getRoleBadgeSvg(string $type, int $size = 16): string {
+    if ($type === 'developer') {
+        return '<svg xmlns="http://www.w3.org/2000/svg" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" aria-hidden="true">'
+            . '<path d="M12 2l2.2 1.9 2.9-.3 1.1 2.7 2.6 1.3-.3 2.9 1.9 2.2-1.9 2.2.3 2.9-2.6 1.3-1.1 2.7-2.9-.3L12 22l-2.2-1.9-2.9.3-1.1-2.7-2.6-1.3.3-2.9L1.6 12l1.9-2.2-.3-2.9 2.6-1.3 1.1-2.7 2.9.3L12 2z" fill="#16a34a"/>'
+            . '<path d="M8.5 9.5L6 12l2.5 2.5M15.5 9.5L18 12l-2.5 2.5M13 8.5l-2 7" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>'
+            . '</svg>';
+    }
     if ($type === 'admin') {
         return '<svg xmlns="http://www.w3.org/2000/svg" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" aria-hidden="true">'
             . '<path d="M12 2l2.2 1.9 2.9-.3 1.1 2.7 2.6 1.3-.3 2.9 1.9 2.2-1.9 2.2.3 2.9-2.6 1.3-1.1 2.7-2.9-.3L12 22l-2.2-1.9-2.9.3-1.1-2.7-2.6-1.3.3-2.9L1.6 12l1.9-2.2-.3-2.9 2.6-1.3 1.1-2.7 2.9.3L12 2z" fill="#7c3aed"/>'
@@ -335,6 +342,7 @@ function getUserRoleIconHtml(string $role, int $size = 16, ?int $qlLevel = null)
     $badgeHtml = '';
     if ($type !== '') {
         $titles = [
+            'developer' => 'Developer Postquily',
             'admin' => 'Admin Postquily',
             'moderator' => 'Moderator Postquily',
             'medium' => 'Member Medium',

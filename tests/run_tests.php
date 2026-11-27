@@ -1146,6 +1146,33 @@ $t->assertSame(false, verifySuperAdminGateAnswer('boss2', 'penebang pohon pertam
 $secretsPerms = fileperms($gateTempSecrets) & 0777;
 $t->assertSame(0600, $secretsPerms, 'superadmin gate secrets file maintains 0600 permissions');
 
+// 6-digit PIN validation and verification tests
+$t->assertTrue(isValidSuperAdminPin('123456'), 'isValidSuperAdminPin accepts 6-digit numeric PIN');
+$t->assertTrue(isValidSuperAdminPin('000000'), 'isValidSuperAdminPin accepts leading zeroes');
+$t->assertSame(false, isValidSuperAdminPin('12345'), 'isValidSuperAdminPin rejects 5 digits');
+$t->assertSame(false, isValidSuperAdminPin('1234567'), 'isValidSuperAdminPin rejects 7 digits');
+$t->assertSame(false, isValidSuperAdminPin('12345a'), 'isValidSuperAdminPin rejects non-digits');
+$t->assertSame(false, isValidSuperAdminPin(''), 'isValidSuperAdminPin rejects empty string');
+
+saveSuperAdminGatePin('boss3', '654321', $gateTempSecrets);
+$t->assertTrue(hasSuperAdminGateConfigured('boss3', $gateTempSecrets), 'boss3 gate is configured with PIN');
+$t->assertTrue(verifySuperAdminGatePin('boss3', '654321', $gateTempSecrets), 'verifySuperAdminGatePin accepts valid 6-digit PIN');
+$t->assertSame(false, verifySuperAdminGatePin('boss3', '123456', $gateTempSecrets), 'verifySuperAdminGatePin rejects wrong PIN');
+$t->assertSame(false, verifySuperAdminGatePin('boss3', '65432', $gateTempSecrets), 'verifySuperAdminGatePin rejects non-6-digit input');
+$t->assertTrue(verifySuperAdminGateAnswer('boss3', '654321', $gateTempSecrets), 'verifySuperAdminGateAnswer accepts 6-digit PIN');
+
+// hCaptcha & SMTP resilience tests
+$t->assertSame(false, verifyHCaptcha(''), 'verifyHCaptcha rejects empty token');
+$t->assertSame(false, verifyHCaptcha('   '), 'verifyHCaptcha rejects whitespace-only token');
+$t->assertTrue(verifyHCaptcha('test-token'), 'verifyHCaptcha accepts valid test token in test mode');
+$t->assertContains('HCAPTCHA_SITE_KEY', $configCode, 'includes/config.php defines HCAPTCHA_SITE_KEY');
+$t->assertContains('c8281cea-6f2c-42c0-886a-2950cb44789a', $configCode, 'includes/config.php has hCaptcha site key default');
+$t->assertContains('function isSmtpConfigured', $configCode, 'includes/config.php defines isSmtpConfigured');
+
+$footerCheck = (string)file_get_contents(PQ_TEST_ROOT . '/includes/footer.php');
+$t->assertContains('data-sitekey=', $footerCheck, 'footer.php includes hCaptcha widget on registration form');
+$t->assertContains('https://js.hcaptcha.com/1/api.js', $footerCheck, 'footer.php includes hCaptcha api.js script');
+
 // Verify support/index.php has no hardcoded webhook token or raw innerHTML concatenation
 $supportPageCode = (string)file_get_contents(PQ_TEST_ROOT . '/support/index.php');
 $t->assertNotContains('sbwhook-', $supportPageCode, 'support/index.php has no hardcoded sbwhook- token');

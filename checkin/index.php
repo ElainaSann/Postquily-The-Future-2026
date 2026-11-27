@@ -25,7 +25,7 @@ require '../includes/header.php';
 .ql-tab-btn:hover:not(.active){color:#0f172a}
 .ql-hero-card{background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;padding:20px;margin-bottom:14px;box-shadow:0 2px 10px rgba(15,23,42,.04)}
 .ql-hero-num{font-size:2.35rem;font-weight:800;line-height:1;letter-spacing:-1px;color:#0f172a}
-.ql-emblem-hero{display:flex;align-items:center;justify-content:center;flex-shrink:0;background:transparent;border:none;padding:0;filter:drop-shadow(0 6px 14px rgba(245,158,11,.36))}
+.ql-emblem-hero{display:flex;align-items:center;justify-content:center;flex-shrink:0;background:transparent;border:none;padding:0}
 .ql-checkin-card{background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;padding:18px;margin-bottom:18px;box-shadow:0 2px 10px rgba(15,23,42,.04)}
 .ql-legend-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:.73rem;color:#475569;font-weight:600}
 .ql-legend-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:#f8fafc;border:1px solid #e2e8f0}
@@ -44,16 +44,19 @@ require '../includes/header.php';
 .ql-day-sup.is-user-tier{background:#fef08a;box-shadow:inset 0 0 0 1px #eab308}
 .ql-day-label{text-align:center;font-size:.68rem;color:#64748b;margin-top:4px;font-weight:600}
 .ql-day-label.is-today{color:#d97706;font-weight:800}
-.ql-checkin-btn{width:100%;border:none;border-radius:999px;padding:12px 18px;font-weight:800;font-size:.92rem;background:#f59e0b;color:#111827;cursor:pointer;transition:background .15s,transform .15s}
-.ql-checkin-btn:hover:not(:disabled){background:#d97706;color:#ffffff;transform:translateY(-1px)}
-.ql-checkin-btn:disabled{background:#f1f5f9;color:#94a3b8;border:1px solid #e2e8f0;cursor:not-allowed;transform:none}
+.ql-checkin-btn{position:relative;overflow:hidden;width:100%;border:none;border-radius:999px;padding:12px 18px;font-weight:800;font-size:.92rem;background:#0d6efd;color:#ffffff;cursor:pointer;transition:background-color .15s ease;transform:none;box-shadow:none;outline:none}
+.ql-checkin-btn:hover:not(:disabled){background:#0b5ed7;color:#ffffff;transform:none;box-shadow:none}
+.ql-checkin-btn:active:not(:disabled){background:#0a58ca;color:#ffffff;transform:none;box-shadow:none}
+.ql-checkin-btn:disabled{background:#f1f5f9;color:#94a3b8;border:1px solid #e2e8f0;cursor:not-allowed;transform:none;box-shadow:none}
 .ql-quest-card{background:#ffffff;border:1px solid #e2e8f0;border-radius:18px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;box-shadow:0 1px 6px rgba(15,23,42,.03)}
-.ql-quest-reward-box{width:54px;height:56px;border-radius:14px;background:#fffbeb;border:1px solid #fde68a;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0;font-size:.76rem;font-weight:800;color:#b45309;gap:2px}
+.ql-quest-icon-wrap{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.ql-quest-icon{font-size:1.55rem;color:#0d6efd;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.ql-quest-point-badge{display:inline-flex;align-items:center;justify-content:center;background:#0d6efd;color:#ffffff;font-size:.76rem;font-weight:800;padding:3px 9px;border-radius:999px;line-height:1.2;white-space:nowrap}
 .ql-quest-cta{border-radius:999px;font-size:.76rem;font-weight:700;padding:7px 14px;white-space:nowrap;text-decoration:none;cursor:pointer;transition:all .15s}
-.ql-quest-cta-go{border:1.5px solid #f59e0b;color:#b45309;background:#fffbeb}
-.ql-quest-cta-go:hover{background:#fef3c7;color:#92400e}
-.ql-quest-cta-claim{border:none;background:#f59e0b;color:#111827}
-.ql-quest-cta-claim:hover{background:#d97706;color:#ffffff}
+.ql-quest-cta-go{border:1px solid #0d6efd;color:#ffffff;background:#0d6efd}
+.ql-quest-cta-go:hover{background:#0b5ed7;border-color:#0b5ed7;color:#ffffff}
+.ql-quest-cta-claim{border:none;background:#0d6efd;color:#ffffff}
+.ql-quest-cta-claim:hover{background:#0b5ed7;color:#ffffff}
 .ql-quest-cta-done{border:1px solid #e2e8f0;background:#f8fafc;color:#94a3b8;cursor:default}
 @media(max-width:480px){.ql-streak-grid{gap:4px}.ql-day-top{font-size:.66rem;padding:6px 2px}.ql-day-bas,.ql-day-med,.ql-day-sup{font-size:.61rem;padding:4px 2px}.ql-quest-card{flex-wrap:wrap}}
 </style>
@@ -116,9 +119,9 @@ require '../includes/header.php';
 
         <div class="ql-legend-row">
             <span class="ql-legend-pill"><?= getQlOriginalIconSvg(14, 'coin') ?> Dasar</span>
-            <span class="ql-legend-pill" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;"><?= getQlDiamondSvg(13, 'blue') ?> Basic (+10%)</span>
-            <span class="ql-legend-pill" style="background:#f5f3ff;border-color:#ddd6fe;color:#6d28d9;"><?= getQlDiamondSvg(13, 'purple') ?> Medium (+35%, total +45%)</span>
-            <span class="ql-legend-pill" style="background:#fefce8;border-color:#fde047;color:#a16207;"><?= getQlDiamondSvg(13, 'yellow') ?> Super (+60%, total +105%)</span>
+            <span class="ql-legend-pill" style="color:#1d4ed8;"><?= getQlDiamondSvg(13, 'blue') ?> Basic (+10%)</span>
+            <span class="ql-legend-pill" style="color:#6d28d9;"><?= getQlDiamondSvg(13, 'purple') ?> Medium (+35%, total +45%)</span>
+            <span class="ql-legend-pill" style="color:#a16207;"><?= getQlDiamondSvg(13, 'yellow') ?> Super (+60%, total +105%)</span>
         </div>
 
         <div class="ql-streak-grid">
@@ -165,23 +168,26 @@ require '../includes/header.php';
             $todayTotal = $todayBase + $todayBonus;
             $rewardLabel = $todayBonus > 0 ? ('+' . $todayTotal . ' QLE (' . $todayBase . '+' . $todayBonus . ')') : ('+' . $todayBase . ' QLE');
         ?>
-            <button type="button" id="qlCheckinBtn" class="ql-checkin-btn" <?= $overview['checked_in_today'] ? 'disabled' : '' ?> onclick="submitDailyCheckin()">
+            <button type="button" id="qlCheckinBtn" class="ql-checkin-btn ripple-host" <?= $overview['checked_in_today'] ? 'disabled' : '' ?> onclick="submitDailyCheckin()">
                 <?= $overview['checked_in_today'] ? 'Sudah Check-in ' . htmlspecialchars($overview['today_weekday_name']) : 'Check-in ' . htmlspecialchars($overview['today_weekday_name']) . ' · Hari ke-' . (int)$overview['today_weekday'] . ' (' . $rewardLabel . ')' ?>
             </button>
         <?php else: ?>
-            <button type="button" class="ql-checkin-btn" onclick="showAuthModal()">Login untuk Check-in</button>
+            <button type="button" class="ql-checkin-btn ripple-host" onclick="showAuthModal()">Login untuk Check-in</button>
         <?php endif; ?>
     </div>
 
     <div class="d-flex align-items-center justify-content-between mb-2 mt-4">
         <h6 class="fw-bold mb-0" style="color:#0f172a;">Tugas Pemula</h6>
-        <a href="../quest/" class="small fw-semibold text-decoration-none" style="color:#d97706;">Buka Daily Quest <i class="bi bi-arrow-right"></i></a>
+        <a href="../quest/" class="small fw-semibold text-decoration-none" style="color:#0d6efd;">Buka Daily Quest <i class="bi bi-arrow-right"></i></a>
     </div>
 
     <?php if ($uid === 0): ?>
         <div class="ql-quest-card">
-            <div class="ql-quest-reward-box"><?= getQlOriginalIconSvg(20, 'coin') ?><span>+380</span></div>
-            <div class="flex-grow-1">
+            <div class="ql-quest-icon-wrap">
+                <i class="bi bi-stars ql-quest-icon"></i>
+                <span class="ql-quest-point-badge">+380</span>
+            </div>
+            <div class="flex-grow-1" style="min-width:0;">
                 <div class="fw-bold" style="font-size:.9rem;color:#0f172a;">Login untuk membuka Tugas Pemula</div>
                 <div class="small" style="color:#64748b;font-size:.78rem;">Selesaikan misi pemula sekali klaim untuk langsung naik QL awalmu.</div>
             </div>
@@ -189,9 +195,9 @@ require '../includes/header.php';
         </div>
     <?php else: foreach ($beginnerQuests as $q): ?>
         <div class="ql-quest-card" data-quest-key="<?= htmlspecialchars($q['key']) ?>">
-            <div class="ql-quest-reward-box">
-                <i class="bi <?= htmlspecialchars($q['icon']) ?>"></i>
-                <span>+<?= (int)$q['reward_qle'] ?></span>
+            <div class="ql-quest-icon-wrap">
+                <i class="bi <?= htmlspecialchars($q['icon']) ?> ql-quest-icon"></i>
+                <span class="ql-quest-point-badge">+<?= (int)$q['reward_qle'] ?></span>
             </div>
             <div class="flex-grow-1" style="min-width:0;">
                 <div class="fw-bold" style="font-size:.9rem;color:#0f172a;"><?= htmlspecialchars($q['title']) ?></div>
@@ -204,7 +210,7 @@ require '../includes/header.php';
                 <?php if ($q['claimed']): ?>
                     <button type="button" class="ql-quest-cta ql-quest-cta-done" disabled>Selesai</button>
                 <?php elseif ($q['can_claim']): ?>
-                    <button type="button" class="ql-quest-cta ql-quest-cta-claim" onclick="claimQlQuest('<?= htmlspecialchars($q['key'], ENT_QUOTES, 'UTF-8') ?>', this)">Klaim</button>
+                    <button type="button" class="ql-quest-cta ql-quest-cta-claim" onclick="claimQlQuest('<?= htmlspecialchars($q['key'], ENT_QUOTES, 'UTF-8') ?>', this)">Klaim Sekarang</button>
                 <?php else: ?>
                     <a href="<?= htmlspecialchars($q['go_url']) ?>" class="ql-quest-cta ql-quest-cta-go">Pergi untuk menyelesaikan</a>
                 <?php endif; ?>
@@ -225,10 +231,12 @@ function notifyQl(msg, isErr) {
     }
 }
 
+let checkinSubmitting = false;
 function submitDailyCheckin() {
     const btn = document.getElementById('qlCheckinBtn');
-    if (!btn || btn.disabled) return;
-    btn.disabled = true;
+    if (!btn || btn.disabled || checkinSubmitting) return;
+    checkinSubmitting = true;
+    setTimeout(() => { if (btn) btn.disabled = true; }, 120);
     const fd = new FormData();
     fd.append('action', 'checkin');
     fd.append('csrf_token', QL_CSRF_TOKEN);
@@ -236,7 +244,8 @@ function submitDailyCheckin() {
         .then(r => r.json())
         .then(data => {
             if (!data.success) {
-                btn.disabled = false;
+                checkinSubmitting = false;
+                if (btn) btn.disabled = false;
                 notifyQl(data.error || 'Gagal check-in.', true);
                 return;
             }
@@ -245,7 +254,8 @@ function submitDailyCheckin() {
             setTimeout(() => window.location.reload(), 650);
         })
         .catch(() => {
-            btn.disabled = false;
+            checkinSubmitting = false;
+            if (btn) btn.disabled = false;
             notifyQl('Koneksi gagal saat check-in.', true);
         });
 }

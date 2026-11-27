@@ -301,13 +301,18 @@ function renderPostHtml($post, $db) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['register'])) {
-        $username = $_POST['username'];
-        $email = $_POST['email'];
-        $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
-        $stmt = $db->prepare('INSERT INTO users (username, email, password, is_verified) VALUES (:u, :e, :p, 1)');
-        $stmt->bindValue(':u', $username); $stmt->bindValue(':e', $email); $stmt->bindValue(':p', $password);
-        try { if ($stmt->execute()) { $success_msg = "Pendaftaran berhasil! Silakan login."; } }
-        catch (Exception $e) { $error_msg = "Username atau Email sudah terdaftar."; }
+        $hcaptchaResponse = $_POST['h-captcha-response'] ?? $_POST['g-recaptcha-response'] ?? '';
+        if (function_exists('verifyHCaptcha') && !verifyHCaptcha((string)$hcaptchaResponse, getClientIp())) {
+            $error_msg = "Harap selesaikan verifikasi captcha terlebih dahulu.";
+        } else {
+            $username = trim((string)$_POST['username']);
+            $email = trim((string)$_POST['email']);
+            $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
+            $stmt = $db->prepare('INSERT INTO users (username, email, password, is_verified, email_verified) VALUES (:u, :e, :p, 1, 1)');
+            $stmt->bindValue(':u', $username); $stmt->bindValue(':e', $email); $stmt->bindValue(':p', $password);
+            try { if ($stmt->execute()) { $success_msg = "Pendaftaran berhasil! Silakan login."; } }
+            catch (Exception $e) { $error_msg = "Username atau Email sudah terdaftar."; }
+        }
     }
     if (isset($_POST['login'])) {
         $stmt = $db->prepare('SELECT * FROM users WHERE username = :u');
@@ -740,7 +745,7 @@ if (isset($_GET['profile'])) {
                 <button class="btn btn-primary w-100 rounded-pill py-3 fw-bold mt-3 d-none d-lg-block shadow-sm" data-bs-toggle="modal" data-bs-target="#postModal">Postingan Baru</button>
             <?php else: ?>
                 <a href="#" class="nav-link-item" data-bs-toggle="modal" data-bs-target="#authModal"><i class="bi bi-person"></i> <span>Profil</span></a>
-                <button class="btn btn-primary w-100 rounded-pill py-3 fw-bold mt-3 d-none d-lg-block shadow-sm" data-bs-toggle="modal" data-bs-target="#authModal">Gabung Sekarang</button>
+                <button class="btn btn-primary w-100 rounded-pill py-3 fw-bold mt-3 mb-2 d-none d-lg-block shadow-sm" data-bs-toggle="modal" data-bs-target="#authModal">Gabung Sekarang</button>
             <?php endif; ?>
         </div>
         <?php if (isset($_SESSION['user_id'])): ?>
@@ -760,7 +765,7 @@ if (isset($_GET['profile'])) {
                 </ul>
             </div>
         <?php else: ?>
-            <div class="mb-4">
+            <div class="mb-4 mt-2">
                 <button class="btn btn-outline-dark w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#authModal">Login</button>
             </div>
         <?php endif; ?>
@@ -1047,6 +1052,9 @@ if (isset($_GET['profile'])) {
                                 <?php endfor; ?>
                             </select>
                         </div>
+                        <div class="mb-3 d-flex justify-content-center">
+                            <div class="h-captcha" data-sitekey="<?= htmlspecialchars(defined('HCAPTCHA_SITE_KEY') ? HCAPTCHA_SITE_KEY : 'c8281cea-6f2c-42c0-886a-2950cb44789a') ?>"></div>
+                        </div>
                         <button name="register" class="btn btn-dark w-100 py-3 rounded-pill fw-bold">Buat akun</button>
                     </form>
                 </div>
@@ -1147,6 +1155,9 @@ document.getElementById('dobForm').addEventListener('submit', function(e) {
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<?php if (!isset($_SESSION['user_id'])): ?>
+<script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+<?php endif; ?>
 <script<?= function_exists('cspNonce') ? ' nonce="' . htmlspecialchars(cspNonce(), ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
 const isLoggedIn = <?= isset($_SESSION['user_id']) ? 'true' : 'false' ?>;
 

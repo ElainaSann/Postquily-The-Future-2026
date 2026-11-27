@@ -51,6 +51,11 @@ $sugQuery = $uid
     : "SELECT u.*, (SELECT COUNT(*) FROM follows WHERE following_id=u.id) as fc FROM users u WHERE u.is_active=1 ORDER BY fc DESC LIMIT 8";
 $suggested = $db->query($sugQuery);
 
+$siteUrl = function_exists('getSiteUrl') ? getSiteUrl() : 'https://postquily.com';
+$page_title = 'Explore';
+$meta_description = 'Jelajahi hashtag tren terkini, postingan paling disukai, dan kreator populer di Postquily.';
+$canonical_url = $siteUrl . '/explore/';
+
 require '../includes/header.php';
 ?>
 

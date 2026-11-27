@@ -2,7 +2,15 @@
 
 declare(strict_types=1);
 
-$uriPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$rawUri = $_SERVER['REQUEST_URI'] ?? '/';
+// Normalize multiple leading slashes (e.g. //path -> /path)
+if (str_starts_with($rawUri, '//')) {
+    $cleanUri = '/' . ltrim($rawUri, '/');
+    header('Location: ' . $cleanUri, true, 301);
+    exit;
+}
+
+$uriPath = parse_url($rawUri, PHP_URL_PATH) ?: '/';
 $decodedPath = rawurldecode($uriPath);
 $rootDir = __DIR__;
 
@@ -24,6 +32,22 @@ if (
 header('X-Frame-Options: SAMEORIGIN');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: strict-origin-when-cross-origin');
+
+// Rewrite /sitemap.xml -> /sitemap.php
+if ($uriPath === '/sitemap.xml') {
+    $_SERVER['SCRIPT_NAME'] = '/sitemap.php';
+    chdir($rootDir);
+    require $rootDir . '/sitemap.php';
+    return true;
+}
+
+// Rewrite /robots.txt -> /robots.php
+if ($uriPath === '/robots.txt') {
+    $_SERVER['SCRIPT_NAME'] = '/robots.php';
+    chdir($rootDir);
+    require $rootDir . '/robots.php';
+    return true;
+}
 
 // Rewrite /{username}/status/{8charcode} -> /post/index.php?u={username}&code={code}
 if (preg_match('#^/([^/]+)/status/([A-Za-z0-9]{8})$#', $uriPath, $m) === 1) {

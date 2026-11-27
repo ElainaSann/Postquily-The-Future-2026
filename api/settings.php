@@ -108,5 +108,55 @@ if ($action === 'read_receipt') {
     exit;
 }
 
+if ($action === 'change_superadmin_pin') {
+    require_once __DIR__ . '/../includes/superadmin_gate.php';
+    $stmt = $db->prepare('SELECT id, username, role FROM users WHERE id = :id LIMIT 1');
+    $stmt->bindValue(':id', $uid, SQLITE3_INTEGER);
+    $userRow = $stmt->execute()->fetchArray(SQLITE3_ASSOC);
+    if (!$userRow || !isSuperAdminRole($userRow)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Hanya SuperAdmin yang dapat mengubah PIN ini.']);
+        exit;
+    }
+    $username = (string)$userRow['username'];
+    $currentPin = trim((string)($input['current_pin'] ?? ''));
+    $newPin = trim((string)($input['new_pin'] ?? ''));
+    $confirmPin = trim((string)($input['confirm_pin'] ?? ''));
+
+    if (hasSuperAdminGateConfigured($username)) {
+        if (!isValidSuperAdminPin($currentPin) || !verifySuperAdminGatePin($username, $currentPin)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'PIN saat ini salah.']);
+            exit;
+        }
+    }
+
+    if (!isValidSuperAdminPin($newPin)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => 'PIN baru harus terdiri dari tepat 6 digit angka (0-9).']);
+        exit;
+    }
+
+    if ($newPin !== $confirmPin) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => 'Konfirmasi PIN baru tidak cocok.']);
+        exit;
+    }
+
+    try {
+        saveSuperAdminGatePin($username, $newPin);
+        logSecurityAudit('superadmin_pin_change_success', [
+            'user_id' => $uid,
+            'username' => $username,
+        ]);
+        echo json_encode(['success' => true, 'message' => 'PIN SuperAdmin berhasil diperbarui.']);
+        exit;
+    } catch (Throwable $e) {
+        http_response_code(500);
+        echo json_encode(['success' => false, 'message' => 'Gagal memperbarui PIN: ' . $e->getMessage()]);
+        exit;
+    }
+}
+
 http_response_code(400);
 echo json_encode(['success' => false, 'message' => 'Invalid action']);

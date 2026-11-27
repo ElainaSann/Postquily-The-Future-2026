@@ -145,6 +145,12 @@ if ($isMemberOrAdmin) {
     }
 }
 
+$siteUrl = function_exists('getSiteUrl') ? getSiteUrl() : 'https://postquily.com';
+$page_title = htmlspecialchars((string)$faction['name']) . ' (' . htmlspecialchars((string)$faction['short_code']) . ')';
+$meta_description = !empty($faction['description']) ? trim((string)$faction['description']) : ('Komunitas faksi ' . (string)$faction['name'] . ' di Postquily.');
+$canonical_url = $siteUrl . '/factions/' . rawurlencode((string)$faction['slug']);
+$og_image = !empty($faction['banner_url']) ? $faction['banner_url'] : '';
+
 require '../includes/header.php';
 ?>
 <style>
@@ -399,7 +405,7 @@ require '../includes/header.php';
                     <?php endif; ?>
                 </div>
                 <div class="small mb-1"><?= nl2br(htmlspecialchars((string)$post['content'])) ?></div>
-                <a href="<?= $root_path . htmlspecialchars(buildPostPath((string)$post['username'], (string)($post['public_code'] ?? ''), (int)$post['id'])) ?>" class="small text-decoration-none text-muted">Lihat detail &rarr;</a>
+                <a href="<?= htmlspecialchars(buildPostPath($post, $db, $root_path)) ?>" class="small text-decoration-none text-muted">Lihat detail &rarr;</a>
             </div>
             <?php endforeach; ?>
         <?php endif; ?>

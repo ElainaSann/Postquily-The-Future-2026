@@ -14,6 +14,8 @@ includes/superadmin_gate_secrets.php
 storage/
 uploads/
 stickers/
+wa-bot/node_modules/
+wa-bot/auth_info/
 
 # Logs
 error_log

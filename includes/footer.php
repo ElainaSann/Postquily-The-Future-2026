@@ -265,20 +265,33 @@
     </div>
 </div>
 
-<div class="modal fade" id="authModal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content rounded-5 p-4 border-0 shadow-lg">
-            <div class="text-center mb-4">
-                <img src="<?= $root_path ?>logo.png" alt="Postquily" style="height:60px;opacity:.75;">
-                <h3 class="fw-bold mt-2">Join Postquily</h3>
+<div class="modal fade" id="authModal" tabindex="-1" aria-labelledby="authModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-fullscreen-md-down">
+        <div class="modal-content rounded-5 p-4 border-0 shadow-lg position-relative">
+            <!-- Mobile Top Bar & Close Button -->
+            <div class="auth-modal-top-bar d-flex align-items-center justify-content-between mb-2">
+                <button type="button" class="btn btn-sm btn-light rounded-circle shadow-none auth-modal-close-mobile d-md-none" data-bs-dismiss="modal" aria-label="Tutup" style="width:38px;height:38px;display:flex;align-items:center;justify-content:center;">
+                    <i class="bi bi-x-lg fs-6"></i>
+                </button>
+                <span class="auth-modal-mobile-title small text-muted fw-semibold d-md-none">Join Postquily</span>
+                <button type="button" class="btn-close ms-auto shadow-none d-none d-md-block" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
+            <div class="text-center mb-4 auth-modal-brand">
+                <img src="<?= $root_path ?>logo.png" alt="Postquily" style="height:60px;opacity:.75;">
+                <h3 class="fw-bold mt-2" id="authModalLabel">Join Postquily</h3>
+            </div>
+            <?php if (isset($error_msg) && (isset($_POST['register']) || isset($_POST['login']))): ?>
+            <div class="alert alert-danger border-0 rounded-4 mb-3 small py-2 px-3 text-start">
+                <i class="bi bi-exclamation-circle-fill me-1"></i> <?= htmlspecialchars($error_msg) ?>
+            </div>
+            <?php endif; ?>
             <div id="authTabs">
             <ul class="nav nav-pills nav-fill mb-4 bg-light p-1 rounded-pill">
-                <li class="nav-item"><button class="nav-link active rounded-pill fw-bold" data-bs-toggle="pill" data-bs-target="#lgn">Login</button></li>
-                <li class="nav-item"><button class="nav-link rounded-pill fw-bold" data-bs-toggle="pill" data-bs-target="#reg">Sign Up</button></li>
+                <li class="nav-item"><button class="nav-link <?= (isset($_POST['register']) && isset($error_msg)) ? '' : 'active' ?> rounded-pill fw-bold" data-bs-toggle="pill" data-bs-target="#lgn">Login</button></li>
+                <li class="nav-item"><button class="nav-link <?= (isset($_POST['register']) && isset($error_msg)) ? 'active' : '' ?> rounded-pill fw-bold" data-bs-toggle="pill" data-bs-target="#reg">Sign Up</button></li>
             </ul>
             <div class="tab-content">
-                <div class="tab-pane fade show active" id="lgn">
+                <div class="tab-pane fade <?= (isset($_POST['register']) && isset($error_msg)) ? '' : 'show active' ?>" id="lgn">
                     <div class="d-flex justify-content-center gap-3 mb-3">
                         <button onclick="signInWithGoogle()" class="btn btn-outline-dark rounded-circle d-flex align-items-center justify-content-center" style="width:50px;height:50px;" title="Login with Google">
                             <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>
@@ -337,21 +350,206 @@
                         </form>
                     </div>
                 </div>
-                <div class="tab-pane fade" id="reg">
-                    <form method="POST">
-                        <?= csrfField() ?>
-                        <div class="mb-2"><input type="text" name="username" class="form-control py-3 border-1 bg-light" placeholder="Username (max 10 characters)" maxlength="10" required></div>
-                        <div class="mb-2"><input type="email" name="email" class="form-control py-3 border-1 bg-light" placeholder="Email" required></div>
-                        <div class="mb-3"><input type="password" name="password" class="form-control py-3 border-1 bg-light" placeholder="Password" required></div>
-                        <div class="mb-3">
-                            <select name="date_of_birth" class="form-select py-3 border-1 bg-light" required>
-                                <option value="" selected disabled>Select Year of Birth (1989-2026)</option>
-                                <?php for($y = 2026; $y >= 1989; $y--): ?>
-                                <option value="<?= $y ?>"><?= $y ?></option>
-                                <?php endfor; ?>
-                            </select>
+                <div class="tab-pane fade <?= (isset($_POST['register']) && isset($error_msg)) ? 'show active' : '' ?>" id="reg">
+                    <!-- Registration Timeline Stepper -->
+                    <div class="reg-timeline-container">
+                        <div class="reg-timeline-track">
+                            <div class="reg-timeline-bar" id="regTimelineBar" style="width: 0%;"></div>
                         </div>
-                        <button name="register" class="btn btn-primary w-100 py-3 rounded-pill fw-bold">Create Account</button>
+                        <div class="reg-timeline-steps">
+                            <div class="reg-timeline-step active" id="regStepNode1" onclick="regTimelineGo(1)" role="button" tabindex="0" title="Langkah 1: Akun">
+                                <div class="reg-step-circle">
+                                    <span class="reg-step-number">1</span>
+                                    <i class="bi bi-check-lg reg-step-check"></i>
+                                </div>
+                                <span class="reg-step-title">Akun</span>
+                            </div>
+                            <div class="reg-timeline-step" id="regStepNode2" onclick="regTimelineGo(2)" role="button" tabindex="0" title="Langkah 2: Keamanan">
+                                <div class="reg-step-circle">
+                                    <span class="reg-step-number">2</span>
+                                    <i class="bi bi-check-lg reg-step-check"></i>
+                                </div>
+                                <span class="reg-step-title">Keamanan</span>
+                            </div>
+                            <div class="reg-timeline-step" id="regStepNode3" onclick="regTimelineGo(3)" role="button" tabindex="0" title="Langkah 3: Verifikasi">
+                                <div class="reg-step-circle">
+                                    <span class="reg-step-number">3</span>
+                                    <i class="bi bi-check-lg reg-step-check"></i>
+                                </div>
+                                <span class="reg-step-title">Verifikasi</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <form method="POST" id="regMainForm" novalidate>
+                        <?= csrfField() ?>
+
+                        <!-- STEP 1: Akun (Username & Email) -->
+                        <div class="reg-step-pane active" id="regPane1">
+                            <div class="text-start mb-3">
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1 small fw-bold">Langkah 1/3</span>
+                                    <span class="text-muted small">Data Akun</span>
+                                </div>
+                                <h5 class="fw-bold mt-2 mb-1">Mulai Akun Baru</h5>
+                                <p class="text-muted small mb-0">Tentukan nama pengguna dan alamat email aktif kamu.</p>
+                            </div>
+
+                            <div class="mb-3 text-start">
+                                <label class="form-label small fw-bold text-muted mb-1" for="regUsername">Username <span class="text-danger">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-1 text-muted"><i class="bi bi-at"></i></span>
+                                    <input type="text" name="username" id="regUsername" class="form-control py-3 border-1 bg-light" placeholder="username" maxlength="10" autocomplete="username" value="<?= htmlspecialchars($_POST['username'] ?? '') ?>">
+                                </div>
+                                <div class="form-text small text-muted" style="font-size:0.75rem;">Maksimal 10 karakter (huruf, angka, atau underscore).</div>
+                            </div>
+
+                            <div class="mb-3 text-start">
+                                <label class="form-label small fw-bold text-muted mb-1" for="regEmail">Email <span class="text-danger">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-1 text-muted"><i class="bi bi-envelope"></i></span>
+                                    <input type="email" name="email" id="regEmail" class="form-control py-3 border-1 bg-light" placeholder="nama@email.com" autocomplete="email" value="<?= htmlspecialchars($_POST['email'] ?? '') ?>">
+                                </div>
+                                <div class="form-text small text-muted" style="font-size:0.75rem;">Email aktif untuk konfirmasi &amp; keamanan akun.</div>
+                            </div>
+
+                            <div id="regError1" class="alert alert-danger border-0 rounded-3 py-2 px-3 small mt-2 mb-0 d-none text-start"></div>
+
+                            <div class="mt-4">
+                                <button type="button" class="btn btn-primary w-100 py-3 rounded-pill fw-bold d-flex align-items-center justify-content-center gap-2" onclick="regNextStep(1)">
+                                    <span>Lanjutkan ke Keamanan</span>
+                                    <i class="bi bi-arrow-right"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- STEP 2: Keamanan (Password & Tahun Lahir) -->
+                        <div class="reg-step-pane" id="regPane2">
+                            <div class="text-start mb-3">
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1 small fw-bold">Langkah 2/3</span>
+                                    <span class="text-muted small">Proteksi &amp; Usia</span>
+                                </div>
+                                <h5 class="fw-bold mt-2 mb-1">Keamanan &amp; Tanggal Lahir</h5>
+                                <p class="text-muted small mb-0">Buat kata sandi yang aman dan tentukan tahun kelahiranmu.</p>
+                            </div>
+
+                            <div class="mb-3 text-start">
+                                <label class="form-label small fw-bold text-muted mb-1" for="regPassword">Password <span class="text-danger">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-1 text-muted"><i class="bi bi-lock"></i></span>
+                                    <input type="password" name="password" id="regPassword" class="form-control py-3 border-1 bg-light" placeholder="Minimal 6 karakter" autocomplete="new-password">
+                                    <button type="button" class="btn btn-light border-1 text-muted" onclick="toggleRegPasswordVisibility()" style="border-left:none;" title="Lihat password">
+                                        <i class="bi bi-eye" id="regPwToggleIcon"></i>
+                                    </button>
+                                </div>
+                                <div class="form-text small text-muted" style="font-size:0.75rem;">Minimal 6 karakter kata sandi.</div>
+                            </div>
+
+                            <div class="mb-3 text-start">
+                                <label class="form-label small fw-bold text-muted mb-1" for="regDob">Tahun Lahir <span class="text-danger">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-1 text-muted"><i class="bi bi-calendar-event"></i></span>
+                                    <select name="date_of_birth" id="regDob" class="form-select py-3 border-1 bg-light">
+                                        <option value="" selected disabled>Pilih Tahun Lahir (1989-2026)</option>
+                                        <?php for($y = 2026; $y >= 1989; $y--): ?>
+                                        <option value="<?= $y ?>" <?= (isset($_POST['date_of_birth']) && (string)$_POST['date_of_birth'] === (string)$y) ? 'selected' : '' ?>><?= $y ?></option>
+                                        <?php endfor; ?>
+                                    </select>
+                                </div>
+                                <div class="form-text small text-muted" style="font-size:0.75rem;">Digunakan untuk fitur perlindungan usia (Kids Safe).</div>
+                            </div>
+
+                            <div id="regError2" class="alert alert-danger border-0 rounded-3 py-2 px-3 small mt-2 mb-0 d-none text-start"></div>
+
+                            <div class="mt-4 d-flex gap-2">
+                                <button type="button" class="btn btn-light rounded-pill py-3 px-4 fw-bold text-muted" onclick="regPrevStep(2)">
+                                    <i class="bi bi-arrow-left me-1"></i> Kembali
+                                </button>
+                                <button type="button" class="btn btn-primary flex-fill rounded-pill py-3 fw-bold d-flex align-items-center justify-content-center gap-2" onclick="regNextStep(2)">
+                                    <span>Lanjutkan ke Verifikasi</span>
+                                    <i class="bi bi-arrow-right"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- STEP 3: Verifikasi & Selesai -->
+                        <div class="reg-step-pane" id="regPane3">
+                            <div class="text-start mb-3">
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1 small fw-bold">Langkah 3/3</span>
+                                    <span class="text-muted small">Tahap Akhir</span>
+                                </div>
+                                <h5 class="fw-bold mt-2 mb-1">Verifikasi &amp; Konfirmasi</h5>
+                                <p class="text-muted small mb-0">Pilih metode verifikasi untuk menyelesaikan pendaftaran.</p>
+                            </div>
+
+                            <!-- Ringkasan Info Akun -->
+                            <div class="p-3 mb-3 bg-light rounded-4 border text-start">
+                                <div class="d-flex align-items-center justify-content-between mb-1">
+                                    <span class="text-muted small"><i class="bi bi-person me-1"></i>Username:</span>
+                                    <span class="fw-bold text-dark small" id="regSummaryUsername">@...</span>
+                                </div>
+                                <div class="d-flex align-items-center justify-content-between mb-1">
+                                    <span class="text-muted small"><i class="bi bi-envelope me-1"></i>Email:</span>
+                                    <span class="fw-bold text-dark small text-truncate" style="max-width:210px;" id="regSummaryEmail">...</span>
+                                </div>
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <span class="text-muted small"><i class="bi bi-calendar3 me-1"></i>Tahun Lahir:</span>
+                                    <span class="fw-bold text-dark small" id="regSummaryDob">-</span>
+                                </div>
+                            </div>
+
+                            <!-- Pilihan Metode Verifikasi -->
+                            <div class="mb-3 p-3 bg-light rounded-4 border text-start">
+                                <label class="form-label small fw-bold text-muted d-block mb-2">Metode Verifikasi Akun:</label>
+                                <div class="d-flex gap-2">
+                                    <div class="form-check flex-fill p-2 bg-white rounded-3 border">
+                                        <input class="form-check-input ms-0 me-2" type="radio" name="verification_method" id="verifEmailOpt" value="email" checked onchange="toggleRegVerifMethod('email')">
+                                        <label class="form-check-label fw-semibold small" for="verifEmailOpt" style="cursor:pointer;">
+                                            <i class="bi bi-envelope-fill text-primary me-1"></i> Email
+                                        </label>
+                                    </div>
+                                    <div class="form-check flex-fill p-2 bg-white rounded-3 border">
+                                        <input class="form-check-input ms-0 me-2" type="radio" name="verification_method" id="verifWaOpt" value="whatsapp" onchange="toggleRegVerifMethod('whatsapp')">
+                                        <label class="form-check-label fw-semibold small" for="verifWaOpt" style="cursor:pointer;">
+                                            <i class="bi bi-whatsapp text-success me-1"></i> WhatsApp
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <!-- Input khusus WhatsApp -->
+                                <div id="waRegFields" class="d-none mt-3">
+                                    <label class="form-label small fw-bold text-muted mb-1">Nomor WhatsApp &amp; Kode OTP:</label>
+                                    <div class="input-group mb-2">
+                                        <input type="tel" name="phone_number" id="regPhoneInput" class="form-control bg-white" placeholder="Contoh: 085183686282">
+                                        <button type="button" class="btn btn-success fw-bold px-3 btn-sm" id="btnSendWaOtp" onclick="requestRegWaOtp()">
+                                            <i class="bi bi-send me-1"></i> Kirim OTP
+                                        </button>
+                                    </div>
+                                    <div class="mb-1">
+                                        <input type="text" name="whatsapp_otp" id="regWaOtpInput" class="form-control bg-white" placeholder="Masukkan 6 digit kode OTP WA" maxlength="6" pattern="[0-9]{6}" inputmode="numeric">
+                                    </div>
+                                    <div id="waOtpFeedback" class="small d-none"></div>
+                                </div>
+                            </div>
+
+                            <!-- Captcha -->
+                            <div class="mb-3 d-flex justify-content-center">
+                                <div class="h-captcha" data-sitekey="<?= htmlspecialchars(defined('HCAPTCHA_SITE_KEY') ? HCAPTCHA_SITE_KEY : 'c8281cea-6f2c-42c0-886a-2950cb44789a') ?>"></div>
+                            </div>
+
+                            <div id="regError3" class="alert alert-danger border-0 rounded-3 py-2 px-3 small mt-2 mb-0 d-none text-start"></div>
+
+                            <div class="mt-4 d-flex gap-2">
+                                <button type="button" class="btn btn-light rounded-pill py-3 px-4 fw-bold text-muted" onclick="regPrevStep(3)">
+                                    <i class="bi bi-arrow-left me-1"></i> Kembali
+                                </button>
+                                <button type="submit" name="register" id="btnRegSubmit" class="btn btn-primary flex-fill py-3 rounded-pill fw-bold">
+                                    <i class="bi bi-check-circle-fill me-1"></i> Buat Akun
+                                </button>
+                            </div>
+                        </div>
                     </form>
                 </div>
             </div>
@@ -967,6 +1165,9 @@ $fThreadMax = (int)($footerPerks['thread_max_parts'] ?? 3);
 </div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/notyf@3/notyf.min.js"></script>
+<?php if (!isset($_SESSION['user_id'])): ?>
+<script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+<?php endif; ?>
 <script<?= function_exists('cspNonce') ? ' nonce="' . htmlspecialchars(cspNonce(), ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
 window.PQ_IS_LOGGED_IN = <?= isset($_SESSION['user_id']) ? 'true' : 'false' ?>;
 window.PQ_CURRENT_USER_ID = <?= isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 'null' ?>;
@@ -974,6 +1175,89 @@ window.ROOT_PATH = <?= json_encode((string)$root_path, JSON_HEX_TAG | JSON_HEX_A
 window.API_PATH = window.ROOT_PATH + 'api/';
 window.PQ_IS_AD_FREE_USER = <?= (!empty($_SESSION['user_id']) && function_exists('isPremiumUser') && isPremiumUser($db, (int)$_SESSION['user_id'])) ? 'true' : 'false' ?>;
 window.PQ_USER_PERKS = <?= json_encode($footerPerks, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
+window.toggleRegVerifMethod = function(method) {
+    var waFields = document.getElementById('waRegFields');
+    var phoneInp = document.getElementById('regPhoneInput');
+    var otpInp = document.getElementById('regWaOtpInput');
+    if (method === 'whatsapp') {
+        if (waFields) waFields.classList.remove('d-none');
+        if (phoneInp) phoneInp.required = true;
+        if (otpInp) otpInp.required = true;
+    } else {
+        if (waFields) waFields.classList.add('d-none');
+        if (phoneInp) { phoneInp.required = false; phoneInp.value = ''; }
+        if (otpInp) { otpInp.required = false; otpInp.value = ''; }
+    }
+};
+
+window.requestRegWaOtp = function() {
+    var phoneInp = document.getElementById('regPhoneInput');
+    var btn = document.getElementById('btnSendWaOtp');
+    var fb = document.getElementById('waOtpFeedback');
+    var phone = (phoneInp ? phoneInp.value : '').trim();
+    var csrf = typeof getCsrfToken === 'function' ? getCsrfToken() : (window.POSTQUILY_CSRF || '');
+
+    if (!phone || phone.length < 9) {
+        if (fb) {
+            fb.className = 'small text-danger mt-1';
+            fb.textContent = 'Masukkan nomor WhatsApp yang valid terlebih dahulu.';
+            fb.classList.remove('d-none');
+        }
+        return;
+    }
+
+    if (btn) btn.disabled = true;
+    if (fb) {
+        fb.className = 'small text-muted mt-1';
+        fb.textContent = 'Mengirim kode OTP via WhatsApp...';
+        fb.classList.remove('d-none');
+    }
+
+    var fd = new FormData();
+    fd.append('phone', phone);
+    fd.append('csrf_token', csrf);
+
+    fetch((window.ROOT_PATH || '') + 'api/send_whatsapp_otp.php', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': csrf },
+        body: fd
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+        if (data && data.success) {
+            if (fb) {
+                fb.className = 'small text-success mt-1';
+                fb.textContent = data.message || 'OTP berhasil dikirim ke nomor WhatsApp Anda!';
+            }
+            var countdown = 60;
+            var timer = setInterval(function() {
+                countdown--;
+                if (btn) btn.textContent = 'Tunggu (' + countdown + 's)';
+                if (countdown <= 0) {
+                    clearInterval(timer);
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="bi bi-send me-1"></i> Kirim Ulang';
+                    }
+                }
+            }, 1000);
+        } else {
+            if (btn) btn.disabled = false;
+            if (fb) {
+                fb.className = 'small text-danger mt-1';
+                fb.textContent = (data && data.error) ? data.error : 'Gagal mengirim OTP.';
+            }
+        }
+    })
+    .catch(function() {
+        if (btn) btn.disabled = false;
+        if (fb) {
+            fb.className = 'small text-danger mt-1';
+            fb.textContent = 'Terjadi kesalahan jaringan atau bot WhatsApp belum aktif.';
+        }
+    });
+};
 </script>
 <script src="<?= htmlspecialchars($root_path) ?>assets/js/postquily-core.js?v=<?= filemtime(ROOT . '/assets/js/postquily-core.js') ?>"></script>
 <?php
@@ -1032,6 +1316,23 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 <?php unset($_SESSION['suspended']); ?>
 <?php endif; ?>
+</script>
+<?php endif; ?>
+
+<?php if (isset($error_msg) && (isset($_POST['register']) || isset($_POST['login']))): ?>
+<script<?= function_exists('cspNonce') ? ' nonce="' . htmlspecialchars(cspNonce(), ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
+document.addEventListener('DOMContentLoaded', function () {
+    var am = document.getElementById('authModal');
+    if (am) {
+        bootstrap.Modal.getOrCreateInstance(am).show();
+        <?php if (isset($_POST['register'])): ?>
+        var regTab = document.querySelector('button[data-bs-target="#reg"]');
+        if (regTab) {
+            bootstrap.Tab.getOrCreateInstance(regTab).show();
+        }
+        <?php endif; ?>
+    }
+});
 </script>
 <?php endif; ?>
 

@@ -11,14 +11,6 @@ require '../includes/header.php';
 .feed-center { max-width: none !important; }
 .member-card { transition: transform .2s, box-shadow .2s; height: 100%; }
 .member-card:hover { transform: translateY(-4px); box-shadow: 0 12px 40px rgba(0,0,0,.12) !important; }
-.combo-section-wrap { max-width: 1000px; margin: 3rem auto 0; padding-top: 2.5rem; border-top: 1px solid #e9ecef; }
-.combo-badge { font-size: .7rem; font-weight: 800; letter-spacing: .4px; padding: 5px 14px; border-radius: 0 0 12px 12px; display: inline-block; }
-.combo-badge-plus { background: #0f172a; color: #ffffff; }
-.combo-badge-heavy { background: #f97316; color: #ffffff; }
-.combo-badge-superfans { background: #dc3545; color: #ffffff; }
-.combo-btn-dark { background: #0f172a; border-color: #0f172a; color: #ffffff; }
-.combo-btn-orange { background: #f97316; border-color: #f97316; color: #ffffff; }
-.combo-btn-red { background: #dc3545; border-color: #dc3545; color: #ffffff; }
 @media (min-width: 992px) {
   .member-card .card-body { padding: 1.75rem 1.35rem !important; }
 }
@@ -170,67 +162,6 @@ require '../includes/header.php';
                         <button type="button" class="btn btn-warning text-white rounded-pill w-100 fw-bold py-2" onclick="openMemberOrderModal('super')">
                             <i class="bi bi-whatsapp me-1"></i> Hubungi Owner
                         </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="combo-section-wrap">
-        <div class="text-center mb-4">
-            <span class="badge rounded-pill text-bg-dark px-3 py-2 mb-2" style="font-size:.75rem;">POSTQUILY × LAMANKITA</span>
-            <h4 class="fw-bold mb-1">Paket Membership Ekosistem</h4>
-            <p class="text-muted mb-0" style="font-size:.92rem;">Gabungkan benefit Postquily dengan plan LamanKita dalam satu paket</p>
-        </div>
-
-        <div class="row g-4 justify-content-center">
-            <div class="col-12 col-sm-6 col-lg-4 d-flex">
-                <div class="card border shadow-sm rounded-5 member-card w-100 position-relative overflow-hidden bg-white">
-                    <div class="position-absolute top-0 start-50 translate-middle-x combo-badge combo-badge-plus">STARTER</div>
-                    <div class="card-body p-4 text-center d-flex flex-column pt-5">
-                        <div class="mb-3"><i class="bi bi-layers-fill text-dark" style="font-size:2.4rem;"></i></div>
-                        <h5 class="fw-bold mb-3">Basic + Laman Go</h5>
-                        <ul class="list-unstyled text-start mb-4 mx-auto" style="font-size:.88rem;max-width:240px;">
-                            <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i>Semua benefit <strong>Postquily Basic</strong></li>
-                            <li class="mb-2"><i class="bi bi-check-circle-fill text-dark me-2"></i>Akses plan <strong>Laman Go</strong></li>
-                        </ul>
-                        <div class="mt-auto">
-                            <button class="btn combo-btn-dark rounded-pill w-100 fw-bold py-2" disabled>Coming Soon</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-12 col-sm-6 col-lg-4 d-flex">
-                <div class="card shadow-sm rounded-5 member-card w-100 position-relative overflow-hidden bg-white" style="border:2px solid #f97316;">
-                    <div class="position-absolute top-0 start-50 translate-middle-x combo-badge combo-badge-heavy">POPULER</div>
-                    <div class="card-body p-4 text-center d-flex flex-column pt-5">
-                        <div class="mb-3"><i class="bi bi-lightning-charge-fill" style="font-size:2.4rem;color:#f97316;"></i></div>
-                        <h5 class="fw-bold mb-3">Medium + Laman Heavy</h5>
-                        <ul class="list-unstyled text-start mb-4 mx-auto" style="font-size:.88rem;max-width:240px;">
-                            <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i>Semua benefit <strong>Postquily Medium</strong></li>
-                            <li class="mb-2"><i class="bi bi-check-circle-fill me-2" style="color:#f97316;"></i>Akses plan <strong>Laman Heavy</strong></li>
-                        </ul>
-                        <div class="mt-auto">
-                            <button class="btn combo-btn-orange rounded-pill w-100 fw-bold py-2" disabled>Coming Soon</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-12 col-sm-6 col-lg-4 d-flex">
-                <div class="card shadow-sm rounded-5 member-card w-100 position-relative overflow-hidden bg-white" style="border:2px solid #dc3545;">
-                    <div class="position-absolute top-0 start-50 translate-middle-x combo-badge combo-badge-superfans">ULTIMATE</div>
-                    <div class="card-body p-4 text-center d-flex flex-column pt-5">
-                        <div class="mb-3"><i class="bi bi-trophy-fill text-danger" style="font-size:2.4rem;"></i></div>
-                        <h5 class="fw-bold mb-3">Super + Laman Superfans</h5>
-                        <ul class="list-unstyled text-start mb-4 mx-auto" style="font-size:.88rem;max-width:240px;">
-                            <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i>Semua benefit <strong>Postquily Super</strong></li>
-                            <li class="mb-2"><i class="bi bi-check-circle-fill text-danger me-2"></i>Akses plan <strong>Laman Superfans</strong></li>
-                        </ul>
-                        <div class="mt-auto">
-                            <button class="btn combo-btn-red rounded-pill w-100 fw-bold py-2" disabled>Coming Soon</button>
-                        </div>
                     </div>
                 </div>
             </div>

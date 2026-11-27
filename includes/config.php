@@ -486,6 +486,14 @@ if (needsSchemaInit($db, $dbPath, $schemaStamp, 'users')) {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )');
 
+    $db->exec('CREATE TABLE IF NOT EXISTS dm_pings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sender_id INTEGER NOT NULL,
+        receiver_id INTEGER NOT NULL,
+        status TEXT DEFAULT "ringing",
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )');
+
     $db->exec('CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT
@@ -559,6 +567,9 @@ if (needsSchemaInit($db, $dbPath, $schemaStamp, 'users')) {
     addColumnIfMissing($db, 'users',         'dm_privacy',   "TEXT DEFAULT 'everyone'");
     addColumnIfMissing($db, 'users',         'hide_read_receipt', "INTEGER DEFAULT 0");
     addColumnIfMissing($db, 'users',         'muted_words',  "TEXT DEFAULT '[]'");
+    addColumnIfMissing($db, 'users',         'phone_number', "TEXT DEFAULT ''");
+    addColumnIfMissing($db, 'users',         'phone_verified', "INTEGER DEFAULT 0");
+    addColumnIfMissing($db, 'users',         'verification_method', "TEXT DEFAULT 'email'");
     addColumnIfMissing($db, 'posts',         'images_json',  "TEXT DEFAULT '[]'");
     addColumnIfMissing($db, 'posts',         'thread_root_id', "INTEGER DEFAULT NULL");
     addColumnIfMissing($db, 'posts',         'thread_parent_id', "INTEGER DEFAULT NULL");
@@ -569,6 +580,10 @@ if (needsSchemaInit($db, $dbPath, $schemaStamp, 'users')) {
     addColumnIfMissing($db, 'posts',         'views_count',  "INTEGER DEFAULT 0");
     addColumnIfMissing($db, 'posts',         'link_clicks',  "INTEGER DEFAULT 0");
     addColumnIfMissing($db, 'posts',         'public_code',  "TEXT DEFAULT ''");
+    addColumnIfMissing($db, 'posts',         'is_qa',        "INTEGER DEFAULT 0");
+    addColumnIfMissing($db, 'posts',         'qa_status',    "TEXT DEFAULT 'open'");
+    addColumnIfMissing($db, 'posts',         'qa_solution_id', "INTEGER DEFAULT NULL");
+    addColumnIfMissing($db, 'comments',      'is_solution',  "INTEGER DEFAULT 0");
     addColumnIfMissing($db, 'polls',         'expires_at',   "TEXT DEFAULT ''");
     addColumnIfMissing($db, 'messages',      'sender_seen',  "INTEGER DEFAULT 0");
     addColumnIfMissing($db, 'bookmarks',     'folder_id',    "INTEGER DEFAULT NULL");
@@ -644,6 +659,15 @@ if (needsSchemaInit($db, $dbPath, $schemaStamp, 'users')) {
         user_id INTEGER,
         otp_code TEXT,
         purpose TEXT DEFAULT "login",
+        expires_at DATETIME,
+        used INTEGER DEFAULT 0,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )');
+
+    $db->exec('CREATE TABLE IF NOT EXISTS whatsapp_otp (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        phone TEXT,
+        otp_code TEXT,
         expires_at DATETIME,
         used INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -1145,7 +1169,7 @@ function isMaintenanceMode(SQLite3 $db): bool {
 function hasAdminMaintenanceBypass(?string $role, ?string $tier = ''): bool {
     $r = strtolower(trim((string)$role));
     $t = strtolower(trim((string)$tier));
-    return in_array($r, ['admin', 'superadmin', 'moderator', 'super'], true) || $t === 'super';
+    return in_array($r, ['admin', 'superadmin', 'developer', 'moderator', 'super'], true) || $t === 'super';
 }
 
 function shouldShowMaintenance(SQLite3 $db): bool {

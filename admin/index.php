@@ -39,8 +39,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $protoUsername = trim((string)($_POST['proto_username'] ?? ''));
             $protoPassword = (string)($_POST['proto_password'] ?? '');
             $protoEmail    = trim((string)($_POST['proto_email'] ?? ''));
-            $allowedProtoRoles = isSuperAdmin()
-                ? ['user', 'basic', 'medium', 'super', 'moderator', 'admin']
+            $allowedProtoRoles = (isSuperAdmin() || isDeveloper())
+                ? ['user', 'basic', 'medium', 'super', 'moderator', 'admin', 'developer']
                 : ['user'];
             $protoRole = in_array($_POST['proto_role'] ?? 'user', $allowedProtoRoles, true)
                 ? (string)$_POST['proto_role']
@@ -112,9 +112,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         }
-        if (isset($_POST['change_role']) && isSuperAdmin()) {
+        if (isset($_POST['change_role']) && (isSuperAdmin() || isDeveloper())) {
             $target_id = (int)$_POST['target_id'];
-            $allowedRoles = ['user', 'basic', 'medium', 'super', 'moderator', 'admin'];
+            $allowedRoles = ['user', 'basic', 'medium', 'super', 'moderator', 'admin', 'developer'];
             $new_role = in_array($_POST['new_role'] ?? '', $allowedRoles, true) ? $_POST['new_role'] : 'user';
             $tStmt = $db->prepare('SELECT username FROM users WHERE id = :id');
             $tStmt->bindValue(':id', $target_id, SQLITE3_INTEGER);
@@ -141,6 +141,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $msg = 'Role updated.';
             } else {
                 $msg = 'Cannot change super admin role.';
+            }
+        }
+        if (isset($_POST['backup_sqlite']) && isDeveloper()) {
+            $scope = (string)$_POST['backup_sqlite'];
+            if ($scope === 'all') {
+                $zipFile = tempnam(sys_get_temp_dir(), 'pq_all_db_') . '.zip';
+                $zip = new ZipArchive();
+                if ($zip->open($zipFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
+                    $tmpData = tempnam(sys_get_temp_dir(), 'data_') . '.sqlite3';
+                    if (file_exists($tmpData)) @unlink($tmpData);
+                    $db->exec("VACUUM INTO '" . str_replace("'", "''", $tmpData) . "'");
+                    if (file_exists($tmpData)) {
+                        $zip->addFile($tmpData, 'data.db');
+                    }
+                    if (isset($analytics_db) && file_exists(ROOT . '/analytic_data.db')) {
+                        $tmpAna = tempnam(sys_get_temp_dir(), 'ana_') . '.sqlite3';
+                        if (file_exists($tmpAna)) @unlink($tmpAna);
+                        $analytics_db->exec("VACUUM INTO '" . str_replace("'", "''", $tmpAna) . "'");
+                        if (file_exists($tmpAna)) {
+                            $zip->addFile($tmpAna, 'analytic_data.db');
+                        }
+                    }
+                    if (file_exists(ROOT . '/stiker.db')) {
+                        $zip->addFile(ROOT . '/stiker.db', 'stiker.db');
+                    }
+                    $zip->close();
+                    if (isset($tmpData) && file_exists($tmpData)) @unlink($tmpData);
+                    if (isset($tmpAna) && file_exists($tmpAna)) @unlink($tmpAna);
+
+                    $downloadName = 'postquily_all_databases_' . date('Y-m-d_His') . '.zip';
+                    header('Content-Description: File Transfer');
+                    header('Content-Type: application/zip');
+                    header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+                    header('Expires: 0');
+                    header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
+                    header('Pragma: public');
+                    header('Content-Length: ' . filesize($zipFile));
+                    readfile($zipFile);
+                    @unlink($zipFile);
+                    exit;
+                }
+            } else {
+                $tmpData = tempnam(sys_get_temp_dir(), 'data_') . '.sqlite3';
+                if (file_exists($tmpData)) @unlink($tmpData);
+                $db->exec("VACUUM INTO '" . str_replace("'", "''", $tmpData) . "'");
+                if (file_exists($tmpData)) {
+                    $downloadName = 'postquily_backup_data_' . date('Y-m-d_His') . '.sqlite3';
+                    header('Content-Description: File Transfer');
+                    header('Content-Type: application/vnd.sqlite3');
+                    header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+                    header('Expires: 0');
+                    header('Cache-Control: must-revalidate, post-check=0, pre-check=0');
+                    header('Pragma: public');
+                    header('Content-Length: ' . filesize($tmpData));
+                    readfile($tmpData);
+                    @unlink($tmpData);
+                    exit;
+                } else {
+                    $msg = 'Gagal membuat backup SQLite3.';
+                    $msg_is_error = true;
+                }
             }
         }
         if (isset($_POST['delete_post_admin'])) {
@@ -202,6 +263,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setMaintenanceMode($db, !$current);
             logSecurityAudit('admin_toggle_maintenance', ['enabled' => !$current]);
             $msg = $current ? 'Maintenance mode disabled.' : 'Maintenance mode enabled.';
+        }
+        if (isset($_POST['update_sa_pin']) && isSuperAdmin()) {
+            require_once __DIR__ . '/../includes/superadmin_gate.php';
+            $curPin = trim((string)($_POST['cur_pin'] ?? ''));
+            $newPin = trim((string)($_POST['new_pin'] ?? ''));
+            $confPin = trim((string)($_POST['conf_pin'] ?? ''));
+            $saUser = (string)($_SESSION['username'] ?? '');
+
+            if (hasSuperAdminGateConfigured($saUser) && (!isValidSuperAdminPin($curPin) || !verifySuperAdminGatePin($saUser, $curPin))) {
+                $msg = 'PIN saat ini salah.';
+            } elseif (!isValidSuperAdminPin($newPin)) {
+                $msg = 'PIN baru harus terdiri dari tepat 6 digit angka (0-9).';
+            } elseif ($newPin !== $confPin) {
+                $msg = 'Konfirmasi PIN baru tidak cocok.';
+            } else {
+                saveSuperAdminGatePin($saUser, $newPin);
+                logSecurityAudit('superadmin_pin_change_success', [
+                    'user_id' => (int)($_SESSION['user_id'] ?? 0),
+                    'username' => $saUser,
+                ]);
+                $msg = 'PIN SuperAdmin berhasil diperbarui.';
+            }
         }
         if (isset($_POST['process_appeal'])) {
             $appeal_id = (int)$_POST['appeal_id'];
@@ -284,6 +367,11 @@ $stats = [
 ];
 
 $tab = $_GET['tab'] ?? 'overview';
+if ($tab === 'config' && !isDeveloper()) {
+    $tab = 'overview';
+    $msg = 'Akses ditolak: Menu Config hanya dapat diakses oleh role Developer.';
+    $msg_is_error = true;
+}
 require '../includes/header.php';
 ?>
 
@@ -749,11 +837,14 @@ require '../includes/header.php';
 .admin-badge.medium { background: #f97316; color: #fff; }
 .admin-badge.super { background: #dc3545; color: #fff; }
 .admin-badge.moderator { background: #eab308; color: #000; }
+.admin-badge.developer { background: #16a34a; color: #fff; }
 .admin-badge.admin { background: var(--dark); color: #fff; }
 .admin-badge.superadmin { background: var(--dark); color: #fff; }
 .admin-badge.suspended { background: var(--danger); color: #fff; }
 .admin-badge.permanent { background: #7c3aed; color: #fff; }
 .admin-badge.proto { background: #eef2ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+@keyframes spin { 100% { transform: rotate(360deg); } }
+.spin-anim { animation: spin 0.8s linear infinite; }
 .admin-proto-card {
     background: #ffffff;
     border: 1px solid #e2e8f0;
@@ -1048,6 +1139,9 @@ require '../includes/header.php';
                         'banned' => '<i class="bi bi-person-x"></i> Banned',
                         'alert' => '<i class="bi bi-bell-fill"></i> Alert',
                     ];
+                    if (isDeveloper()) {
+                        $tabs['config'] = '<i class="bi bi-sliders2-vertical"></i> Config';
+                    }
                     foreach ($tabs as $t => $label): ?>
                     <a href="?tab=<?= $t ?>" class="admin-tab <?= $tab === $t ? 'active' : '' ?>">
                         <?= $label ?>
@@ -1113,6 +1207,42 @@ require '../includes/header.php';
                 </div>
             </div>
 
+            <!-- Super Admin PIN Setting -->
+            <?php if (isSuperAdmin()):
+                require_once __DIR__ . '/../includes/superadmin_gate.php';
+                $saHasPin = hasSuperAdminGateConfigured((string)($_SESSION['username'] ?? ''));
+            ?>
+            <div class="admin-special-card">
+                <h6><i class="bi bi-shield-lock-fill"></i> PIN SuperAdmin Anda (6 Digit)</h6>
+                <p>Status PIN: <span class="badge <?= $saHasPin ? 'bg-success' : 'bg-warning text-dark' ?>"><?= $saHasPin ? 'Aktif' : 'Belum Diatur' ?></span></p>
+                <button type="button" class="btn btn-sm btn-outline-dark rounded-pill" onclick="document.getElementById('saPinAdminBox').classList.toggle('d-none')">
+                    <i class="bi bi-key me-1"></i> <?= $saHasPin ? 'Ubah PIN' : 'Buat PIN' ?>
+                </button>
+                <div id="saPinAdminBox" class="d-none mt-3" style="max-width: 320px;">
+                    <form method="POST" autocomplete="off">
+                        <?= csrfField() ?>
+                        <?php if ($saHasPin): ?>
+                        <div class="mb-2">
+                            <label class="form-label small text-muted mb-1">PIN Saat Ini</label>
+                            <input type="password" name="cur_pin" class="form-control form-control-sm" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="6 digit angka" required>
+                        </div>
+                        <?php endif; ?>
+                        <div class="mb-2">
+                            <label class="form-label small text-muted mb-1">PIN Baru (6 Digit)</label>
+                            <input type="password" name="new_pin" class="form-control form-control-sm" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="6 digit angka baru" required>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small text-muted mb-1">Konfirmasi PIN Baru</label>
+                            <input type="password" name="conf_pin" class="form-control form-control-sm" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="Ulangi 6 digit angka" required>
+                        </div>
+                        <button type="submit" name="update_sa_pin" value="1" class="btn btn-sm btn-dark rounded-pill fw-bold">
+                            Simpan PIN
+                        </button>
+                    </form>
+                </div>
+            </div>
+            <?php endif; ?>
+
             <!-- Maintenance Mode -->
             <?php if (isSuperAdmin()): ?>
             <div class="admin-special-card <?= isMaintenanceMode($db) ? 'danger' : '' ?>">
@@ -1167,6 +1297,7 @@ require '../includes/header.php';
                                 <option value="super">Super</option>
                                 <option value="moderator">Moderator</option>
                                 <option value="admin">Admin</option>
+                                <option value="developer">Developer</option>
                             </select>
                         </div>
                         <div>
@@ -1264,6 +1395,8 @@ require '../includes/header.php';
                         <?php endif; ?>
                         <?php if ($u['role'] === 'superadmin'): ?>
                         <span class="admin-badge superadmin">Superadmin</span>
+                        <?php elseif ($u['role'] === 'developer'): ?>
+                        <span class="admin-badge developer">Developer</span>
                         <?php elseif ($u['role'] === 'admin'): ?>
                         <span class="admin-badge admin">Admin</span>
                         <?php elseif ($u['role'] === 'moderator'): ?>
@@ -1287,7 +1420,7 @@ require '../includes/header.php';
                 </div>
                 <?php if (!$is_sa && $u['id'] != $_SESSION['user_id']): ?>
                 <div class="user-actions">
-                    <?php if (isSuperAdmin()): ?>
+                    <?php if (isSuperAdmin() || isDeveloper()): ?>
                     <div class="action-row">
                         <form method="POST">
                             <?= csrfField() ?>
@@ -1299,6 +1432,7 @@ require '../includes/header.php';
                                 <option value="super" <?= $u['role'] === 'super' ? 'selected' : '' ?>>Super</option>
                                 <option value="moderator" <?= $u['role'] === 'moderator' ? 'selected' : '' ?>>Moderator</option>
                                 <option value="admin" <?= $u['role'] === 'admin' ? 'selected' : '' ?>>Admin</option>
+                                <option value="developer" <?= $u['role'] === 'developer' ? 'selected' : '' ?>>Developer</option>
                             </select>
                             <button name="change_role" class="admin-action-btn btn-primary" title="Set Role"><i class="bi bi-check-lg"></i></button>
                         </form>
@@ -1585,6 +1719,206 @@ require '../includes/header.php';
                 <i class="bi bi-check-circle-fill"></i> Belum ada alert. Kirim alert pertama melalui form di atas.
             </div>
             <?php endif; ?>
+            <?php elseif ($tab === 'config' && isDeveloper()): ?>
+            <div class="admin-section-header">
+                <h5 class="admin-section-title"><i class="bi bi-sliders2-vertical"></i> System & Bot Configuration</h5>
+                <span class="admin-badge developer"><i class="bi bi-code-slash me-1"></i> Khusus Role Developer</span>
+            </div>
+
+            <!-- Card 1: SQLite3 Database Backup -->
+            <div class="admin-card mb-4" style="border-top:4px solid var(--primary);">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px;">
+                    <div>
+                        <h6 style="font-size:1.05rem;font-weight:700;color:var(--dark);margin-bottom:4px;display:flex;align-items:center;gap:8px;">
+                            <i class="bi bi-database-fill-down" style="color:var(--primary);font-size:1.25rem;"></i>
+                            Backup Data SQLite3
+                        </h6>
+                        <p style="font-size:0.8rem;color:var(--gray-500);margin:0;">
+                            Ekspor snapshot database SQLite3 secara aman dengan SQLite <code>VACUUM INTO</code> (WAL-safe, bersih, tanpa lock/korupsi data).
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Database Metrics -->
+                <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px;margin-bottom:16px;">
+                    <div style="background:var(--gray-50);border:1px solid var(--border);border-radius:10px;padding:12px;">
+                        <div style="font-size:0.75rem;color:var(--gray-500);font-weight:600;">Ukuran Database Utama</div>
+                        <div style="font-size:1.15rem;font-weight:700;color:var(--dark);margin-top:2px;">
+                            <?= file_exists($dbPath) ? number_format(filesize($dbPath) / 1024, 1) . ' KB' : '0 KB' ?>
+                        </div>
+                        <div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;font-family:monospace;">data.db</div>
+                    </div>
+                    <div style="background:var(--gray-50);border:1px solid var(--border);border-radius:10px;padding:12px;">
+                        <div style="font-size:0.75rem;color:var(--gray-500);font-weight:600;">Total Akun & Konten</div>
+                        <div style="font-size:1.15rem;font-weight:700;color:var(--dark);margin-top:2px;">
+                            <?= number_format($stats['users']) ?> Users · <?= number_format($stats['posts']) ?> Posts
+                        </div>
+                        <div style="font-size:0.7rem;color:var(--gray-500);margin-top:2px;"><?= number_format($stats['comments']) ?> Komentar</div>
+                    </div>
+                    <div style="background:var(--gray-50);border:1px solid var(--border);border-radius:10px;padding:12px;">
+                        <div style="font-size:0.75rem;color:var(--gray-500);font-weight:600;">Terakhir Diperbarui</div>
+                        <div style="font-size:0.95rem;font-weight:700;color:var(--dark);margin-top:4px;">
+                            <?= file_exists($dbPath) ? date('d M Y, H:i', filemtime($dbPath)) : '-' ?>
+                        </div>
+                        <div style="font-size:0.7rem;color:var(--success);margin-top:2px;"><i class="bi bi-shield-check"></i> WAL Mode Aktif</div>
+                    </div>
+                </div>
+
+                <!-- Backup Action Buttons -->
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+                    <form method="POST" style="margin:0;">
+                        <?= csrfField() ?>
+                        <input type="hidden" name="backup_sqlite" value="data">
+                        <button type="submit" class="admin-toggle-btn" style="background:var(--primary);color:#fff;display:inline-flex;align-items:center;gap:8px;padding:10px 20px;border-radius:10px;font-weight:600;font-size:0.9rem;border:none;cursor:pointer;">
+                            <i class="bi bi-download"></i> Unduh Backup data.db (SQLite3)
+                        </button>
+                    </form>
+                    <form method="POST" style="margin:0;">
+                        <?= csrfField() ?>
+                        <input type="hidden" name="backup_sqlite" value="all">
+                        <button type="submit" class="admin-toggle-btn" style="background:var(--gray-700);color:#fff;display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:10px;font-weight:600;font-size:0.9rem;border:none;cursor:pointer;">
+                            <i class="bi bi-file-earmark-zip-fill"></i> Unduh Semua DB (.zip)
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Card 2: Pengaturan Pairing WhatsApp Bot (wa-bot) -->
+            <div class="admin-card mb-4" style="border-top:4px solid #25D366;">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px;">
+                    <div>
+                        <h6 style="font-size:1.05rem;font-weight:700;color:var(--dark);margin-bottom:4px;display:flex;align-items:center;gap:8px;">
+                            <i class="bi bi-whatsapp" style="color:#25D366;font-size:1.3rem;"></i>
+                            Pengaturan Pairing WhatsApp Bot (wa-bot)
+                        </h6>
+                        <p style="font-size:0.8rem;color:var(--gray-500);margin:0;">
+                            Kelola nomor bot WhatsApp untuk pengiriman OTP verifikasi & notifikasi platform. Anda dapat mengganti nomor kapan saja.
+                        </p>
+                    </div>
+                    <button type="button" id="btnRefreshWa" class="admin-action-btn btn-outline" title="Cek & Refresh Status Bot" style="width:36px;height:36px;min-width:36px;min-height:36px;">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
+
+                <!-- Live Bot Status Banner -->
+                <div style="background:var(--gray-50);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:18px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                            <span style="font-size:0.8rem;font-weight:600;color:var(--gray-700);">Status Service Bot:</span>
+                            <span id="waServiceStatusBadge" class="admin-badge" style="background:#e2e8f0;color:#334155;">
+                                <span class="spinner-border spinner-border-sm" style="width:12px;height:12px;border-width:2px;"></span> Memeriksa...
+                            </span>
+                            <span style="font-size:0.8rem;font-weight:600;color:var(--gray-700);margin-left:8px;">Koneksi WhatsApp:</span>
+                            <span id="waConnStatusBadge" class="admin-badge" style="background:#e2e8f0;color:#334155;">
+                                <span class="spinner-border spinner-border-sm" style="width:12px;height:12px;border-width:2px;"></span> Memeriksa...
+                            </span>
+                        </div>
+                        <div id="waDeviceMeta" style="font-size:0.75rem;color:var(--gray-500);font-family:monospace;"></div>
+                    </div>
+
+                    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:0.85rem;">
+                        <div>
+                            <span style="color:var(--gray-500);">Nomor Bot Aktif:</span>
+                            <strong id="waActivePhoneText" style="margin-left:6px;font-family:monospace;color:var(--dark);">-</strong>
+                        </div>
+                        <div id="waAccountWrap" style="display:none;">
+                            <span style="color:var(--gray-500);">Nama Akun:</span>
+                            <strong id="waAccountNameText" style="margin-left:6px;color:var(--dark);">-</strong>
+                        </div>
+                        <div style="margin-left:auto;">
+                            <button type="button" id="btnDisconnectWa" class="btn btn-sm btn-outline-danger rounded-pill" style="display:none;font-size:0.75rem;font-weight:600;padding:4px 12px;">
+                                <i class="bi bi-power me-1"></i> Putuskan / Ganti Nomor
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pairing Form: Bisa ganti-ganti nomor -->
+                <div style="max-width:540px;margin-bottom:18px;">
+                    <label for="waInputPhone" style="font-size:0.85rem;font-weight:600;color:var(--gray-700);display:block;margin-bottom:6px;">
+                        Ganti / Masukkan Nomor WhatsApp Bot
+                    </label>
+                    <div style="display:flex;gap:8px;">
+                        <div style="position:relative;flex:1;">
+                            <input type="tel" id="waInputPhone" class="admin-input" style="width:100%;font-size:1.05rem;font-family:monospace;font-weight:600;letter-spacing:1px;padding-left:14px;" placeholder="08xxxxxxxxxx atau 628xxxxxxxxxx">
+                        </div>
+                        <button type="button" id="btnPairWa" class="admin-toggle-btn" style="background:#25D366;color:#fff;display:inline-flex;align-items:center;gap:6px;padding:0 22px;border-radius:10px;font-weight:700;font-size:0.95rem;border:none;cursor:pointer;white-space:nowrap;transition:transform .15s ease;">
+                            <i class="bi bi-qr-code-scan"></i> Pairing
+                        </button>
+                    </div>
+                    <div style="font-size:0.75rem;color:var(--gray-500);margin-top:6px;">
+                        <i class="bi bi-info-circle me-1"></i> Format dapat menggunakan awalan <code>08...</code> atau <code>628...</code>. Masukkan nomor baru dan klik <strong>Pairing</strong> untuk mengganti nomor bot.
+                    </div>
+                </div>
+
+                <!-- Realtime Pairing Code Card -->
+                <div id="waPairingCard" style="display:none;background:linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);border:2px dashed #86efac;border-radius:14px;padding:20px;margin-bottom:18px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                        <span style="font-size:0.85rem;font-weight:700;color:#166534;display:flex;align-items:center;gap:6px;">
+                            <i class="bi bi-key-fill" style="color:#22c55e;"></i> Kode Pairing WhatsApp Anda (Realtime)
+                        </span>
+                        <span id="waPairingTimer" class="badge" style="background:#bbf7d0;color:#166534;font-size:0.75rem;">Kode Aktif</span>
+                    </div>
+
+                    <!-- Giant Monospace Code -->
+                    <div style="display:flex;align-items:center;gap:12px;margin:14px 0;flex-wrap:wrap;">
+                        <div id="waPairingCodeVal" style="font-size:2.3rem;font-weight:800;letter-spacing:6px;color:#0f172a;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;background:#ffffff;padding:12px 22px;border-radius:12px;border:1.5px solid #86efac;box-shadow:0 2px 8px rgba(0,0,0,0.04);user-select:all;">
+                            ---- - ----
+                        </div>
+                        <button type="button" id="btnCopyWaCode" class="admin-action-btn btn-primary" title="Salin Kode Pairing" style="width:44px;height:44px;border-radius:12px;">
+                            <i class="bi bi-clipboard" style="font-size:1.15rem;"></i>
+                        </button>
+                        <span id="copyFeedback" style="font-size:0.8rem;color:#16a34a;font-weight:600;display:none;">Tersalin!</span>
+                    </div>
+
+                    <!-- Realtime Polling Spinner -->
+                    <div id="waWaitingPrompt" style="display:flex;align-items:center;gap:8px;font-size:0.85rem;color:#065f46;font-weight:600;margin-bottom:12px;">
+                        <div class="spinner-border spinner-border-sm" role="status" style="width:14px;height:14px;border-width:2px;color:#10b981;"></div>
+                        <span>Menunggu Anda memasukkan kode di aplikasi WhatsApp HP...</span>
+                    </div>
+
+                    <!-- Step-by-step instructions -->
+                    <div style="background:#ffffff;border:1px solid #dcfce7;border-radius:10px;padding:14px;font-size:0.8rem;color:#1e293b;line-height:1.6;">
+                        <div style="font-weight:700;margin-bottom:6px;color:#15803d;"><i class="bi bi-phone me-1"></i> Cara Menghubungkan di HP WhatsApp:</div>
+                        <ol style="margin:0;padding-left:20px;">
+                            <li>Buka WhatsApp di HP dengan nomor: <strong id="waInstructionPhone" style="font-family:monospace;color:#15803d;">+62...</strong></li>
+                            <li>Tekan menu <strong>Titik Tiga</strong> (Android) atau <strong>Pengaturan / Settings</strong> (iOS).</li>
+                            <li>Pilih <strong>Perangkat Tertaut (Linked Devices)</strong> &gt; <strong>Tautkan Perangkat (Link a Device)</strong>.</li>
+                            <li>Pilih opsi <strong>"Tautkan dengan nomor telepon saja" (Link with phone number instead)</strong> di bagian bawah layar.</li>
+                            <li>Ketikkan 8 digit kode pairing di atas.</li>
+                            <li>Selesai! Status di sini akan otomatis terhubung secara realtime.</li>
+                        </ol>
+                    </div>
+                </div>
+
+                <!-- Connected Success Notice -->
+                <div id="waSuccessBanner" style="display:none;background:#f0fdf4;border:1.5px solid #86efac;border-radius:12px;padding:16px;margin-bottom:18px;">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <i class="bi bi-check-circle-fill" style="color:#16a34a;font-size:1.6rem;flex-shrink:0;"></i>
+                        <div>
+                            <strong style="color:#166534;font-size:0.95rem;display:block;">WhatsApp Bot Berhasil Terhubung!</strong>
+                            <span style="color:#15803d;font-size:0.8rem;">Bot kini aktif dan siap melayani verifikasi OTP serta notifikasi pesan WhatsApp platform Postquily.</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Test Message / OTP Sender -->
+                <div style="background:var(--gray-50);border:1px solid var(--border);border-radius:12px;padding:14px;">
+                    <h6 style="font-size:0.85rem;font-weight:700;color:var(--dark);margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+                        <i class="bi bi-send-check" style="color:var(--primary);"></i> Uji Coba Kirim OTP WhatsApp
+                    </h6>
+                    <p style="font-size:0.75rem;color:var(--gray-500);margin-bottom:10px;">
+                        Pastikan bot dapat mengirim pesan ke nomor target. Masukkan nomor tujuan di bawah untuk mengirim kode OTP tes.
+                    </p>
+                    <div style="display:flex;gap:8px;max-width:440px;">
+                        <input type="tel" id="waTestPhone" class="admin-input" style="flex:1;font-size:0.85rem;font-family:monospace;" placeholder="Nomor WhatsApp tujuan tes">
+                        <button type="button" id="btnTestOtp" class="btn btn-sm btn-dark rounded-pill px-3 fw-bold" style="white-space:nowrap;">
+                            <i class="bi bi-send me-1"></i> Tes Kirim
+                        </button>
+                    </div>
+                    <div id="waTestFeedback" style="font-size:0.8rem;margin-top:8px;display:none;"></div>
+                </div>
+            </div>
             <?php endif; ?>
         </div>
     </div>
@@ -1593,19 +1927,304 @@ require '../includes/header.php';
 <script nonce="<?= htmlspecialchars(cspNonce(), ENT_QUOTES, 'UTF-8') ?>">
 document.addEventListener('DOMContentLoaded', function() {
     var navWrap = document.querySelector('.admin-nav-wrapper');
-    if (!navWrap) return;
+    if (navWrap) {
+        var activeTab = navWrap.querySelector('.admin-tab.active');
+        if (activeTab) {
+            activeTab.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+        }
 
-    var activeTab = navWrap.querySelector('.admin-tab.active');
-    if (activeTab) {
-        activeTab.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+        navWrap.addEventListener('wheel', function(e) {
+            if (navWrap.scrollWidth > navWrap.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.preventDefault();
+                navWrap.scrollLeft += e.deltaY;
+            }
+        }, { passive: false });
     }
 
-    navWrap.addEventListener('wheel', function(e) {
-        if (navWrap.scrollWidth > navWrap.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-            e.preventDefault();
-            navWrap.scrollLeft += e.deltaY;
+    // Config Tab: WhatsApp Bot pairing and live status
+    var btnPairWa = document.getElementById('btnPairWa');
+    if (!btnPairWa) return; // Not on config tab or not a developer
+
+    var csrfToken = <?= json_encode(getCsrfToken()) ?>;
+    var waInputPhone = document.getElementById('waInputPhone');
+    var btnRefreshWa = document.getElementById('btnRefreshWa');
+    var btnDisconnectWa = document.getElementById('btnDisconnectWa');
+    var waServiceStatusBadge = document.getElementById('waServiceStatusBadge');
+    var waConnStatusBadge = document.getElementById('waConnStatusBadge');
+    var waActivePhoneText = document.getElementById('waActivePhoneText');
+    var waAccountWrap = document.getElementById('waAccountWrap');
+    var waAccountNameText = document.getElementById('waAccountNameText');
+    var waDeviceMeta = document.getElementById('waDeviceMeta');
+    var waPairingCard = document.getElementById('waPairingCard');
+    var waPairingCodeVal = document.getElementById('waPairingCodeVal');
+    var waInstructionPhone = document.getElementById('waInstructionPhone');
+    var waSuccessBanner = document.getElementById('waSuccessBanner');
+    var btnCopyWaCode = document.getElementById('btnCopyWaCode');
+    var copyFeedback = document.getElementById('copyFeedback');
+    var btnTestOtp = document.getElementById('btnTestOtp');
+    var waTestPhone = document.getElementById('waTestPhone');
+    var waTestFeedback = document.getElementById('waTestFeedback');
+
+    var pollInterval = null;
+
+    function renderStatus(data) {
+        if (!data || !data.botRunning) {
+            waServiceStatusBadge.style.background = '#fee2e2';
+            waServiceStatusBadge.style.color = '#b91c1c';
+            waServiceStatusBadge.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i> Offline';
+            waConnStatusBadge.style.background = '#f1f5f9';
+            waConnStatusBadge.style.color = '#64748b';
+            waConnStatusBadge.innerHTML = 'Tidak Terhubung';
+            btnDisconnectWa.style.display = 'none';
+            waDeviceMeta.textContent = data && data.error ? data.error : 'Service bot port 3001 offline';
+            return;
         }
-    }, { passive: false });
+
+        waServiceStatusBadge.style.background = '#dcfce7';
+        waServiceStatusBadge.style.color = '#15803d';
+        waServiceStatusBadge.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Aktif (Port 3001)';
+
+        var bot = data.bot || {};
+        var cache = bot.cache || {};
+        var isRegistered = Boolean(bot.registered || (bot.user && bot.user.id));
+
+        if (isRegistered) {
+            waConnStatusBadge.style.background = '#dcfce7';
+            waConnStatusBadge.style.color = '#15803d';
+            waConnStatusBadge.innerHTML = '<i class="bi bi-link-45deg me-1"></i> Terkoneksi (Online)';
+            btnDisconnectWa.style.display = 'inline-flex';
+            waPairingCard.style.display = 'none';
+            waSuccessBanner.style.display = 'block';
+
+            var activePhone = cache.phone || (bot.user && bot.user.id ? bot.user.id.split(':')[0].split('@')[0] : '-');
+            waActivePhoneText.textContent = '+' + activePhone;
+            if (activePhone && activePhone !== '-' && !waInputPhone.value) {
+                waInputPhone.value = activePhone;
+            }
+
+            if (bot.user && (bot.user.name || bot.user.verifiedName)) {
+                waAccountWrap.style.display = 'block';
+                waAccountNameText.textContent = bot.user.name || bot.user.verifiedName || '-';
+            } else {
+                waAccountWrap.style.display = 'none';
+            }
+
+            if (bot.user && bot.user.id) {
+                waDeviceMeta.textContent = 'JID: ' + bot.user.id;
+            }
+
+            if (pollInterval) {
+                clearInterval(pollInterval);
+                pollInterval = null;
+            }
+        } else {
+            waConnStatusBadge.style.background = '#fef3c7';
+            waConnStatusBadge.style.color = '#92400e';
+            waConnStatusBadge.innerHTML = '<i class="bi bi-clock-history me-1"></i> Belum Terhubung';
+            btnDisconnectWa.style.display = 'none';
+            waSuccessBanner.style.display = 'none';
+            waAccountWrap.style.display = 'none';
+            waDeviceMeta.textContent = '';
+
+            if (cache.phone) {
+                waActivePhoneText.textContent = '+' + cache.phone + ' (Menunggu Pairing)';
+                if (!waInputPhone.value) waInputPhone.value = cache.phone;
+            } else {
+                waActivePhoneText.textContent = 'Belum Ada';
+            }
+
+            if (cache.lastPairingCode && !isRegistered) {
+                waPairingCodeVal.textContent = cache.lastPairingCode;
+                waInstructionPhone.textContent = '+' + (cache.phone || '...');
+                waPairingCard.style.display = 'block';
+
+                if (!pollInterval) {
+                    pollInterval = setInterval(function() {
+                        fetchStatus(true);
+                    }, 2500);
+                }
+            }
+        }
+    }
+
+    function fetchStatus(quiet) {
+        fetch('../api/admin_wa_bot.php?action=status')
+            .then(function(res) { return res.json(); })
+            .then(function(data) {
+                renderStatus(data);
+            })
+            .catch(function(err) {
+                if (!quiet) console.error('Fetch WA status error:', err);
+                renderStatus({ botRunning: false, error: 'Gagal menghubungi server API.' });
+            });
+    }
+
+    // Refresh status button
+    btnRefreshWa.addEventListener('click', function() {
+        btnRefreshWa.disabled = true;
+        var icon = btnRefreshWa.querySelector('i');
+        if (icon) icon.classList.add('spin-anim');
+        fetchStatus(false);
+        setTimeout(function() {
+            btnRefreshWa.disabled = false;
+            if (icon) icon.classList.remove('spin-anim');
+        }, 800);
+    });
+
+    // Pair button
+    btnPairWa.addEventListener('click', function() {
+        var phone = waInputPhone.value.trim();
+        if (!phone) {
+            alert('Silakan masukkan nomor telepon WhatsApp terlebih dahulu.');
+            waInputPhone.focus();
+            return;
+        }
+
+        btnPairWa.disabled = true;
+        var origHtml = btnPairWa.innerHTML;
+        btnPairWa.innerHTML = '<span class="spinner-border spinner-border-sm" style="width:14px;height:14px;border-width:2px;"></span> Meminta Kode...';
+        waSuccessBanner.style.display = 'none';
+
+        var formData = new FormData();
+        formData.append('action', 'pair');
+        formData.append('phone', phone);
+        formData.append('force', '1');
+        formData.append('csrf_token', csrfToken);
+
+        fetch('../api/admin_wa_bot.php', {
+            method: 'POST',
+            body: formData
+        })
+        .then(function(res) { return res.json(); })
+        .then(function(res) {
+            btnPairWa.disabled = false;
+            btnPairWa.innerHTML = origHtml;
+
+            if (res.success && res.code) {
+                waPairingCodeVal.textContent = res.code;
+                waInstructionPhone.textContent = '+' + (res.phone || phone);
+                waPairingCard.style.display = 'block';
+                waPairingCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+                // Poll status every 2.5s for real-time pairing confirmation
+                if (pollInterval) clearInterval(pollInterval);
+                pollInterval = setInterval(function() {
+                    fetchStatus(true);
+                }, 2500);
+            } else {
+                alert('Gagal mendapatkan kode pairing: ' + (res.error || 'Terjadi kesalahan'));
+            }
+        })
+        .catch(function(err) {
+            btnPairWa.disabled = false;
+            btnPairWa.innerHTML = origHtml;
+            alert('Koneksi ke API gagal: ' + err.message);
+        });
+    });
+
+    // Copy pairing code
+    btnCopyWaCode.addEventListener('click', function() {
+        var code = waPairingCodeVal.textContent.trim().replace(/\s+/g, '');
+        if (!code || code === '---- - ----') return;
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(code).then(showCopyDone);
+        } else {
+            var ta = document.createElement('textarea');
+            ta.value = code;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showCopyDone();
+        }
+    });
+
+    function showCopyDone() {
+        copyFeedback.style.display = 'inline';
+        setTimeout(function() { copyFeedback.style.display = 'none'; }, 2000);
+    }
+
+    // Disconnect button
+    btnDisconnectWa.addEventListener('click', function() {
+        if (!confirm('Apakah Anda yakin ingin memutuskan bot WhatsApp ini? Anda dapat menghubungkan nomor baru kapan saja.')) {
+            return;
+        }
+
+        btnDisconnectWa.disabled = true;
+        btnDisconnectWa.innerHTML = '<span class="spinner-border spinner-border-sm" style="width:12px;height:12px;"></span> Memutuskan...';
+
+        var formData = new FormData();
+        formData.append('action', 'disconnect');
+        formData.append('csrf_token', csrfToken);
+
+        fetch('../api/admin_wa_bot.php', {
+            method: 'POST',
+            body: formData
+        })
+        .then(function(res) { return res.json(); })
+        .then(function(res) {
+            btnDisconnectWa.disabled = false;
+            btnDisconnectWa.innerHTML = '<i class="bi bi-power me-1"></i> Putuskan / Ganti Nomor';
+            if (res.success) {
+                fetchStatus(false);
+            } else {
+                alert('Gagal memutuskan bot: ' + (res.error || 'Error'));
+            }
+        })
+        .catch(function(err) {
+            btnDisconnectWa.disabled = false;
+            btnDisconnectWa.innerHTML = '<i class="bi bi-power me-1"></i> Putuskan / Ganti Nomor';
+            alert('Gagal menghubungi API: ' + err.message);
+        });
+    });
+
+    // Test OTP send
+    btnTestOtp.addEventListener('click', function() {
+        var targetPhone = waTestPhone.value.trim() || waInputPhone.value.trim();
+        if (!targetPhone) {
+            alert('Masukkan nomor WhatsApp tujuan tes terlebih dahulu.');
+            waTestPhone.focus();
+            return;
+        }
+
+        btnTestOtp.disabled = true;
+        btnTestOtp.innerHTML = '<span class="spinner-border spinner-border-sm" style="width:12px;height:12px;"></span> Mengirim...';
+        waTestFeedback.style.display = 'none';
+
+        var formData = new FormData();
+        formData.append('action', 'test_otp');
+        formData.append('phone', targetPhone);
+        formData.append('csrf_token', csrfToken);
+
+        fetch('../api/admin_wa_bot.php', {
+            method: 'POST',
+            body: formData
+        })
+        .then(function(res) { return res.json(); })
+        .then(function(res) {
+            btnTestOtp.disabled = false;
+            btnTestOtp.innerHTML = '<i class="bi bi-send me-1"></i> Tes Kirim';
+            waTestFeedback.style.display = 'block';
+            if (res.success) {
+                waTestFeedback.style.color = '#15803d';
+                waTestFeedback.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> ' + res.message;
+            } else {
+                waTestFeedback.style.color = '#b91c1c';
+                waTestFeedback.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> ' + res.error;
+            }
+        })
+        .catch(function(err) {
+            btnTestOtp.disabled = false;
+            btnTestOtp.innerHTML = '<i class="bi bi-send me-1"></i> Tes Kirim';
+            waTestFeedback.style.display = 'block';
+            waTestFeedback.style.color = '#b91c1c';
+            waTestFeedback.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> ' + err.message;
+        });
+    });
+
+    // Initial status fetch on tab load
+    fetchStatus(false);
 });
 </script>
 

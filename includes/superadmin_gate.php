@@ -14,6 +14,13 @@ function superadminGateDefaultSecretsPath(): string {
 }
 
 /**
+ * Validate that a candidate PIN is strictly 6 digits (000000 - 999999).
+ */
+function isValidSuperAdminPin(string $pin): bool {
+    return (bool)preg_match('/^\d{6}$/', trim($pin));
+}
+
+/**
  * Normalize a superadmin username for secret map lookup.
  */
 function normalizeSuperAdminGateUsername(string $username): string {
@@ -38,7 +45,7 @@ function normalizeSuperAdminGateAnswer(string $answer): string {
 }
 
 /**
- * Load hashed superadmin gate answers exclusively from the PHP secrets file.
+ * Load hashed superadmin gate answers/PINs exclusively from the PHP secrets file.
  *
  * @return array<string, string>
  */
@@ -68,7 +75,7 @@ function loadSuperAdminGateSecrets(?string $secretsPath = null): array {
 }
 
 /**
- * Return true if the given superadmin username has a configured gate answer hash.
+ * Return true if the given superadmin username has a configured gate PIN/hash.
  */
 function hasSuperAdminGateConfigured(string $username, ?string $secretsPath = null): bool {
     $normUser = normalizeSuperAdminGateUsername($username);
@@ -80,12 +87,37 @@ function hasSuperAdminGateConfigured(string $username, ?string $secretsPath = nu
 }
 
 /**
- * Verify a candidate gate answer for a superadmin username (fails closed if unconfigured).
+ * Verify a 6-digit PIN for a superadmin username (fails closed if unconfigured).
+ */
+function verifySuperAdminGatePin(string $username, string $pin, ?string $secretsPath = null): bool {
+    $normUser = normalizeSuperAdminGateUsername($username);
+    $trimmedPin = trim($pin);
+    if ($normUser === '' || !isValidSuperAdminPin($trimmedPin)) {
+        return false;
+    }
+    $secrets = loadSuperAdminGateSecrets($secretsPath);
+    $hash = $secrets[$normUser] ?? '';
+    if (!is_string($hash) || $hash === '') {
+        return false;
+    }
+    return password_verify($trimmedPin, $hash);
+}
+
+/**
+ * Verify a candidate gate answer or PIN for a superadmin username (fails closed if unconfigured).
  */
 function verifySuperAdminGateAnswer(string $username, string $answer, ?string $secretsPath = null): bool {
     $normUser = normalizeSuperAdminGateUsername($username);
+    $trimmed = trim($answer);
+    if ($normUser === '' || $trimmed === '') {
+        return false;
+    }
+    // If it's a 6-digit PIN, try PIN verification first
+    if (isValidSuperAdminPin($trimmed) && verifySuperAdminGatePin($normUser, $trimmed, $secretsPath)) {
+        return true;
+    }
     $normAnswer = normalizeSuperAdminGateAnswer($answer);
-    if ($normUser === '' || $normAnswer === '') {
+    if ($normAnswer === '') {
         return false;
     }
     $secrets = loadSuperAdminGateSecrets($secretsPath);
@@ -97,7 +129,19 @@ function verifySuperAdminGateAnswer(string $username, string $answer, ?string $s
 }
 
 /**
- * Persist a password_hash()-encoded gate answer for a superadmin username with 0600 permissions.
+ * Save a 6-digit PIN for a superadmin username.
+ */
+function saveSuperAdminGatePin(string $username, string $pin, ?string $secretsPath = null): void {
+    $trimmedPin = trim($pin);
+    if (!isValidSuperAdminPin($trimmedPin)) {
+        throw new InvalidArgumentException('PIN SuperAdmin harus berupa 6 digit angka.');
+    }
+    $hash = password_hash($trimmedPin, PASSWORD_DEFAULT);
+    saveSuperAdminGateHash($username, $hash, $secretsPath);
+}
+
+/**
+ * Persist a password_hash()-encoded gate answer/PIN for a superadmin username with 0600 permissions.
  */
 function saveSuperAdminGateHash(string $username, string $answerHash, ?string $secretsPath = null): void {
     $normUser = normalizeSuperAdminGateUsername($username);

@@ -41,6 +41,11 @@ $remDays = (int)floor($remHours / 24);
 $remHoursOnly = $remHours % 24;
 $primaryColor = $myPrimary ? sanitizeSolidHexColor((string)$myPrimary['accent_color']) : '#09090b';
 
+$siteUrl = function_exists('getSiteUrl') ? getSiteUrl() : 'https://postquily.com';
+$page_title = 'Factions';
+$meta_description = 'Temukan dan bergabunglah dengan faksi di Postquily. Kumpulkan FCP mingguan, raih peringkat teratas, dan menangkan hadiah.';
+$canonical_url = $siteUrl . '/factions/';
+
 require '../includes/header.php';
 ?>
 <style>

@@ -132,6 +132,11 @@ if (!empty($rows)) {
 $podiumItems = array_slice($rows, 0, 3);
 $restItems = array_slice($rows, 3);
 
+$siteUrl = function_exists('getSiteUrl') ? getSiteUrl() : 'https://postquily.com';
+$page_title = 'Leaderboard';
+$meta_description = 'Lihat peringkat teratas komunitas Postquily: Quily Level (QL), QLE, Check-in Streak, dan Faksi FCP.';
+$canonical_url = $siteUrl . '/leaderboard/';
+
 require '../includes/header.php';
 ?>
 

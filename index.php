@@ -217,7 +217,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
             }
 
             if (!isset($error_msg)) {
-                $stmt = $db->prepare('INSERT INTO posts (user_id, content, image_url, images_json, link_url, link_title, link_description, link_image, place_slug, place_name, place_address, place_tagline, place_image, place_price_range, place_order_url, sticker_path, status, scheduled_at, thread_order) VALUES (:u,:c,:i,:ij,:lu,:lt,:ld,:li,:ps,:pn,:pa,:pt,:pi,:pp,:pu,:sp,:st,:sa,0)');
+                $isQa = (strpos($content, '?') !== false) ? 1 : 0;
+                $qaStatus = $isQa ? 'open' : '';
+                $stmt = $db->prepare('INSERT INTO posts (user_id, content, image_url, images_json, link_url, link_title, link_description, link_image, place_slug, place_name, place_address, place_tagline, place_image, place_price_range, place_order_url, sticker_path, status, scheduled_at, thread_order, is_qa, qa_status) VALUES (:u,:c,:i,:ij,:lu,:lt,:ld,:li,:ps,:pn,:pa,:pt,:pi,:pp,:pu,:sp,:st,:sa,0,:iq,:qs)');
                 $stmt->bindValue(':u', $uid, SQLITE3_INTEGER);
                 $stmt->bindValue(':c', $content, SQLITE3_TEXT);
                 $stmt->bindValue(':i', $imagePath, SQLITE3_TEXT);
@@ -236,6 +238,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
                 $stmt->bindValue(':sp', $stickerPath, SQLITE3_TEXT);
                 $stmt->bindValue(':st', $postStatus, SQLITE3_TEXT);
                 $stmt->bindValue(':sa', $scheduledUtc, SQLITE3_TEXT);
+                $stmt->bindValue(':iq', $isQa, SQLITE3_INTEGER);
+                $stmt->bindValue(':qs', $qaStatus, SQLITE3_TEXT);
                 $stmt->execute();
 
                 $new_post_id = (int)$db->lastInsertRowID();
@@ -327,6 +331,27 @@ if (isset($_SESSION['user_id'])) {
         $storyList[] = $storyRow;
     }
 }
+
+$siteUrl = function_exists('getSiteUrl') ? getSiteUrl() : 'https://postquily.com';
+$page_title = 'Home';
+$meta_description = 'Postquily adalah platform media sosial untuk berbagi cerita, berdiskusi di faksi, check-in harian, dan berinteraksi secara real-time.';
+$canonical_url = $siteUrl . '/';
+$json_ld = [
+    '@context' => 'https://schema.org',
+    '@type' => 'WebSite',
+    'name' => 'Postquily',
+    'alternateName' => ['Postquily Social', 'Postquily App'],
+    'url' => $siteUrl . '/',
+    'description' => $meta_description,
+    'potentialAction' => [
+        '@type' => 'SearchAction',
+        'target' => [
+            '@type' => 'EntryPoint',
+            'urlTemplate' => $siteUrl . '/search/?q={search_term_string}&type=posts',
+        ],
+        'query-input' => 'required name=search_term_string',
+    ],
+];
 
 require 'includes/header.php';
 ?>

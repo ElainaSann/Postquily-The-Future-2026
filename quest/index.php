@@ -36,12 +36,14 @@ require '../includes/header.php';
 .ql-ms-gift.claimed{border-color:#22c55e;background:#dcfce7;color:#16a34a}
 @keyframes msPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
 .ql-quest-card{background:#ffffff;border:1px solid #e2e8f0;border-radius:18px;padding:14px;margin-bottom:10px;display:flex;align-items:center;gap:12px;box-shadow:0 1px 6px rgba(15,23,42,.03)}
-.ql-quest-reward-box{width:54px;height:56px;border-radius:14px;background:#fffbeb;border:1px solid #fde68a;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0;font-size:.76rem;font-weight:800;color:#b45309;gap:2px}
+.ql-quest-icon-wrap{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.ql-quest-icon{font-size:1.55rem;color:#0d6efd;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.ql-quest-point-badge{display:inline-flex;align-items:center;justify-content:center;background:#0d6efd;color:#ffffff;font-size:.76rem;font-weight:800;padding:3px 9px;border-radius:999px;line-height:1.2;white-space:nowrap}
 .ql-quest-cta{border-radius:999px;font-size:.76rem;font-weight:700;padding:7px 14px;white-space:nowrap;text-decoration:none;cursor:pointer;transition:all .15s}
-.ql-quest-cta-go{border:1.5px solid #f59e0b;color:#b45309;background:#fffbeb}
-.ql-quest-cta-go:hover{background:#fef3c7;color:#92400e}
-.ql-quest-cta-claim{border:none;background:#f59e0b;color:#111827}
-.ql-quest-cta-claim:hover{background:#d97706;color:#ffffff}
+.ql-quest-cta-go{border:1px solid #0d6efd;color:#ffffff;background:#0d6efd}
+.ql-quest-cta-go:hover{background:#0b5ed7;border-color:#0b5ed7;color:#ffffff}
+.ql-quest-cta-claim{border:none;background:#0d6efd;color:#ffffff}
+.ql-quest-cta-claim:hover{background:#0b5ed7;color:#ffffff}
 .ql-quest-cta-done{border:1px solid #e2e8f0;background:#f8fafc;color:#94a3b8;cursor:default}
 .ql-ms-claim-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 @media(max-width:480px){.ql-quest-card{flex-wrap:wrap}}
@@ -136,8 +138,11 @@ require '../includes/header.php';
 
     <?php if ($uid === 0): ?>
         <div class="ql-quest-card">
-            <div class="ql-quest-reward-box"><?= getQlOriginalIconSvg(20, 'coin') ?><span>+730</span></div>
-            <div class="flex-grow-1">
+            <div class="ql-quest-icon-wrap">
+                <i class="bi bi-stars ql-quest-icon"></i>
+                <span class="ql-quest-point-badge">+730</span>
+            </div>
+            <div class="flex-grow-1" style="min-width:0;">
                 <div class="fw-bold" style="font-size:.9rem;color:#0f172a;">Login untuk membuka Daily Quest</div>
                 <div class="small" style="color:#64748b;font-size:.78rem;">Kerjakan quest harian setiap hari untuk mengumpulkan QLE dan naik level lebih cepat.</div>
             </div>
@@ -145,9 +150,9 @@ require '../includes/header.php';
         </div>
     <?php else: foreach ($daily['quests'] as $q): ?>
         <div class="ql-quest-card" data-quest-key="<?= htmlspecialchars($q['key']) ?>">
-            <div class="ql-quest-reward-box">
-                <i class="bi <?= htmlspecialchars($q['icon']) ?>"></i>
-                <span>+<?= (int)$q['reward_qle'] ?></span>
+            <div class="ql-quest-icon-wrap">
+                <i class="bi <?= htmlspecialchars($q['icon']) ?> ql-quest-icon"></i>
+                <span class="ql-quest-point-badge">+<?= (int)$q['reward_qle'] ?></span>
             </div>
             <div class="flex-grow-1" style="min-width:0;">
                 <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -160,9 +165,9 @@ require '../includes/header.php';
             </div>
             <div>
                 <?php if ($q['claimed']): ?>
-                    <button type="button" class="ql-quest-cta ql-quest-cta-done" disabled>Diklaim</button>
+                    <button type="button" class="ql-quest-cta ql-quest-cta-done" disabled>Selesai</button>
                 <?php elseif ($q['can_claim']): ?>
-                    <button type="button" class="ql-quest-cta ql-quest-cta-claim" onclick="claimDailyQuest('<?= htmlspecialchars($q['key'], ENT_QUOTES, 'UTF-8') ?>', this)">Klaim</button>
+                    <button type="button" class="ql-quest-cta ql-quest-cta-claim" onclick="claimDailyQuest('<?= htmlspecialchars($q['key'], ENT_QUOTES, 'UTF-8') ?>', this)">Klaim Sekarang</button>
                 <?php else: ?>
                     <a href="<?= htmlspecialchars($q['go_url']) ?>" class="ql-quest-cta ql-quest-cta-go">Pergi untuk menyelesaikan</a>
                 <?php endif; ?>

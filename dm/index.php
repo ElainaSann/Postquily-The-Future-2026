@@ -86,13 +86,17 @@ function buildDmItemPayload(array $msg, int $uid, string $rootPath): array {
         }
     }
 
+    $is_ping = (!$is_sticker && !$is_image && strcasecmp($caption, '!ping') === 0);
+
     return [
         'id' => (int)$msg['id'],
         'is_mine' => ((int)$msg['sender_id'] === $uid),
         'sender_seen' => !empty($msg['sender_seen']),
         'sender_name' => (string)($msg['sender_name'] ?? ''),
+        'sender_avatar' => (string)($msg['sender_avatar'] ?? ''),
         'sticker_url' => $stickerUrl,
         'image_url' => $imageUrl,
+        'is_ping' => $is_ping,
         'caption' => $caption !== '' ? html_entity_decode($caption, ENT_QUOTES, 'UTF-8') : ((!$is_sticker && !$is_image) ? html_entity_decode($content, ENT_QUOTES, 'UTF-8') : ''),
         'time_str' => formatLocalTime((string)$msg['created_at'], 'H:i'),
     ];
@@ -125,7 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['fetch_since']) && isset
     if ($wRow) {
         $wid = (int)$wRow['id'];
         markDmConversationRead($db, $wid, $uid, $dmPerks);
-        $mStmt = $db->prepare("SELECT m.*, u.username as sender_name FROM messages m JOIN users u ON m.sender_id=u.id WHERE ((m.sender_id=:uid AND m.receiver_id=:wid) OR (m.sender_id=:wid2 AND m.receiver_id=:uid2)) AND m.id > :since ORDER BY m.id ASC LIMIT 100");
+        $mStmt = $db->prepare("SELECT m.*, u.username as sender_name, u.avatar_url as sender_avatar FROM messages m JOIN users u ON m.sender_id=u.id WHERE ((m.sender_id=:uid AND m.receiver_id=:wid) OR (m.sender_id=:wid2 AND m.receiver_id=:uid2)) AND m.id > :since ORDER BY m.id ASC LIMIT 100");
         $mStmt->bindValue(':uid', $uid, SQLITE3_INTEGER);
         $mStmt->bindValue(':wid', $wid, SQLITE3_INTEGER);
         $mStmt->bindValue(':wid2', $wid, SQLITE3_INTEGER);
@@ -233,6 +237,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['send_dm']) || isset(
     }
 
     $content = trim($content);
+    $isPing = (strcasecmp($content, '!ping') === 0 && empty($sticker_path) && empty($image_path));
+    if ($isPing) {
+        $content = '!ping';
+    }
 
     $stmt = $db->prepare('INSERT INTO messages (sender_id, receiver_id, content) VALUES (:s,:r,:c)');
     $stmt->bindValue(':s', $uid, SQLITE3_INTEGER);
@@ -245,6 +253,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['send_dm']) || isset(
         recordUserQlAction($db, $uid, 'dm');
     }
 
+    $newPingId = null;
+    if ($isPing) {
+        $pStmt = $db->prepare('INSERT INTO dm_pings (sender_id, receiver_id, status) VALUES (:s, :r, "ringing")');
+        $pStmt->bindValue(':s', $uid, SQLITE3_INTEGER);
+        $pStmt->bindValue(':r', $receiver_id, SQLITE3_INTEGER);
+        $pStmt->execute();
+        $newPingId = (int)$db->lastInsertRowID();
+    }
+
     // Notify receiver
     $stmt2 = $db->prepare('SELECT username FROM users WHERE id=:id');
     $stmt2->bindValue(':id', $uid, SQLITE3_INTEGER);
@@ -253,17 +270,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['send_dm']) || isset(
     $notif_msg = "@{$ru['username']} sent you a message.";
     if ($image_path) $notif_msg = "@{$ru['username']} sent you an image.";
     if ($sticker_path) $notif_msg = "@{$ru['username']} sent you a sticker.";
+    if ($isPing) $notif_msg = "@{$ru['username']} memanggil Anda (Ping!)";
 
-    sendNotification($db, $receiver_id, $uid, 'dm', $notif_msg, "../dm/?with={$ru['username']}");
+    sendNotification($db, $receiver_id, $uid, $isPing ? 'ping' : 'dm', $notif_msg, "../dm/?with={$ru['username']}");
 
     if ($isAjax) {
-        $rowStmt = $db->prepare('SELECT m.*, u.username as sender_name FROM messages m JOIN users u ON m.sender_id=u.id WHERE m.id=:id');
+        $rowStmt = $db->prepare('SELECT m.*, u.username as sender_name, u.avatar_url as sender_avatar FROM messages m JOIN users u ON m.sender_id=u.id WHERE m.id=:id');
         $rowStmt->bindValue(':id', $newMsgId, SQLITE3_INTEGER);
         $newRow = $rowStmt->execute()->fetchArray(SQLITE3_ASSOC);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode([
             'success' => true,
-            'item' => buildDmItemPayload($newRow, $uid, $root_path)
+            'item' => buildDmItemPayload($newRow, $uid, $root_path),
+            'is_ping' => $isPing,
+            'ping_id' => $newPingId
         ]);
         exit;
     }
@@ -434,7 +454,7 @@ form.d-flex .form-control{border-radius:999px; padding:10px 14px; box-shadow:non
     <!-- Chat window -->
     <?php if ($with_user):
         $wid = (int)$with_user['id'];
-        $msgStmt = $db->prepare('SELECT m.*, u.username as sender_name FROM messages m JOIN users u ON m.sender_id = u.id WHERE (sender_id = :uid AND receiver_id = :wid) OR (sender_id = :wid AND receiver_id = :uid) ORDER BY m.created_at ASC LIMIT 100');
+        $msgStmt = $db->prepare('SELECT m.*, u.username as sender_name, u.avatar_url as sender_avatar FROM messages m JOIN users u ON m.sender_id = u.id WHERE (sender_id = :uid AND receiver_id = :wid) OR (sender_id = :wid AND receiver_id = :uid) ORDER BY m.created_at ASC LIMIT 100');
         $msgStmt->bindValue(':uid', $uid, SQLITE3_INTEGER);
         $msgStmt->bindValue(':wid', $wid, SQLITE3_INTEGER);
         $messages = $msgStmt->execute();
@@ -505,7 +525,12 @@ form.d-flex .form-control{border-radius:999px; padding:10px 14px; box-shadow:non
                         </a>
                     <?php endif; ?>
 
-                    <?php if (!empty($caption) || (!$is_sticker && !$is_image)): ?>
+                    <?php
+                    $is_ping = (!$is_sticker && !$is_image && strcasecmp(trim($content), '!ping') === 0);
+                    ?>
+                    <?php if ($is_ping): ?>
+                        <div style="font-size:.9rem;"><span class="badge bg-warning text-dark me-1"><i class="bi bi-telephone-fill"></i> Ping</span> <strong>!ping</strong></div>
+                    <?php elseif (!empty($caption) || (!$is_sticker && !$is_image)): ?>
                         <div style="font-size:.9rem;"><?= !empty($caption) ? $caption : htmlspecialchars($content) ?></div>
                     <?php endif; ?>
                     
@@ -942,7 +967,11 @@ function buildDmPendingRow(text, previewUrl, stickerSrc) {
     }
     const cleanText = (stickerSrc && text === '[Sticker]') ? '' : text;
     if (cleanText) {
-        inner += '<div style="font-size:.9rem;">' + escapeDmHtml(cleanText) + '</div>';
+        if (cleanText.trim().toLowerCase() === '!ping') {
+            inner += '<div style="font-size:.9rem;"><span class="badge bg-warning text-dark me-1"><i class="bi bi-telephone-fill"></i> Ping</span> <strong>!ping</strong> <span style="font-size:.78rem;opacity:.8;">(Memanggil...)</span></div>';
+        } else {
+            inner += '<div style="font-size:.9rem;">' + escapeDmHtml(cleanText) + '</div>';
+        }
     }
     inner += '<div class="pq-pending-time" style="font-size:.65rem;opacity:.6;text-align:right;margin-top:4px;">' + escapeDmHtml(DM_TXT.waitingBubble) + '</div>';
     bubble.innerHTML = inner;
@@ -962,6 +991,15 @@ function appendDmServerMessage(item) {
     dmKnownIds.add(Number(item.id));
     dmLastId = Math.max(dmLastId, Number(item.id));
 
+    if (item.is_ping && !item.is_mine && typeof showIncomingPingCall === 'function') {
+        showIncomingPingCall({
+            id: item.id,
+            sender_username: item.sender_name,
+            sender_avatar: item.sender_avatar || '',
+            link: '../dm/?with=' + encodeURIComponent(item.sender_name)
+        });
+    }
+
     const row = document.createElement('div');
     row.className = 'd-flex ' + (item.is_mine ? 'justify-content-end' : 'justify-content-start') + ' mb-1';
     row.setAttribute('data-dm-id', String(item.id));
@@ -977,7 +1015,9 @@ function appendDmServerMessage(item) {
     if (item.image_url) {
         html += '<a href="' + escapeDmHtml(item.image_url) + '" target="_blank"><img src="' + escapeDmHtml(item.image_url) + '" alt="image" class="dm-img-thumb" style="max-width:200px;max-height:200px;border-radius:8px;display:block;margin-bottom:' + (item.caption ? '8px' : '0') + ';"></a>';
     }
-    if (item.caption) {
+    if (item.is_ping) {
+        html += '<div style="font-size:.9rem;"><span class="badge bg-warning text-dark me-1"><i class="bi bi-telephone-fill"></i> Ping</span> <strong>!ping</strong></div>';
+    } else if (item.caption) {
         html += '<div style="font-size:.9rem;">' + escapeDmHtml(item.caption) + '</div>';
     }
     const seenTick = item.is_mine ? (item.sender_seen ? ' <span title="Dibaca" style="color:#60a5fa;font-weight:700;">✓✓</span>' : ' <span title="Terkirim">✓</span>') : '';
