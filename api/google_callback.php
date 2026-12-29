@@ -176,6 +176,9 @@ while (true) {
 }
 
 $password = password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT);
+if (empty($picture)) {
+    $picture = generateDefaultAvatarUrl();
+}
 
 $stmt = $db->prepare('INSERT INTO users (username, email, password, google_id, avatar_url, is_verified, email_verified) VALUES (:u, :e, :p, :g, :a, 1, 1)');
 $stmt->bindValue(':u', $username);

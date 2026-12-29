@@ -323,6 +323,15 @@ function needsSchemaInit(SQLite3 $db, string $dbPath, string $stampPath, string 
     return empty($hasTable);
 }
 
+function generateDefaultAvatarUrl(?string $seed = null): string {
+    if ($seed === null || trim($seed) === '') {
+        $seed = bin2hex(random_bytes(4));
+    } else {
+        $seed = trim($seed);
+    }
+    return 'https://api.dicebear.com/11.x/shadows/svg?seed=' . rawurlencode($seed);
+}
+
 function bootstrapSuperAdmins(SQLite3 $db): void {
     $seedAccounts = [
         ['username' => 'silo', 'email' => 'silo@localhost', 'password' => 'silocihuy'],
@@ -364,11 +373,13 @@ function bootstrapSuperAdmins(SQLite3 $db): void {
         $exists = $stmt->execute()->fetchArray(SQLITE3_ASSOC);
         if (!$exists) {
             $hash = password_hash($pw, PASSWORD_DEFAULT);
-            $ins = $db->prepare("INSERT INTO users (username, email, password, role, is_verified, email_verified, is_active) VALUES (:u, :e, :p, 'superadmin', 1, 1, 1)");
+            $defaultAvatar = generateDefaultAvatarUrl();
+            $ins = $db->prepare("INSERT INTO users (username, email, password, role, avatar_url, is_verified, email_verified, is_active) VALUES (:u, :e, :p, 'superadmin', :a, 1, 1, 1)");
             if ($ins) {
                 $ins->bindValue(':u', $uname, SQLITE3_TEXT);
                 $ins->bindValue(':e', $email, SQLITE3_TEXT);
                 $ins->bindValue(':p', $hash, SQLITE3_TEXT);
+                $ins->bindValue(':a', $defaultAvatar, SQLITE3_TEXT);
                 $ins->execute();
             }
         }
@@ -803,6 +814,28 @@ if (!is_file($superadminSeedStamp)) {
         @mkdir(STORAGE_DIR, 0755, true);
     }
     @file_put_contents($superadminSeedStamp, date('c') . "\n", LOCK_EX);
+}
+
+$defaultAvatarStamp = STORAGE_DIR . '/default_avatar_backfill_v1.stamp';
+if (!is_file($defaultAvatarStamp)) {
+    try {
+        $emptyAvRes = $db->query("SELECT id FROM users WHERE COALESCE(TRIM(avatar_url), '') = ''");
+        if ($emptyAvRes) {
+            $upAvStmt = $db->prepare('UPDATE users SET avatar_url = :a WHERE id = :id');
+            while ($avRow = $emptyAvRes->fetchArray(SQLITE3_ASSOC)) {
+                if ($upAvStmt) {
+                    $upAvStmt->bindValue(':a', generateDefaultAvatarUrl(), SQLITE3_TEXT);
+                    $upAvStmt->bindValue(':id', (int)$avRow['id'], SQLITE3_INTEGER);
+                    $upAvStmt->execute();
+                }
+            }
+        }
+        if (!is_dir(STORAGE_DIR)) {
+            @mkdir(STORAGE_DIR, 0755, true);
+        }
+        @file_put_contents($defaultAvatarStamp, date('c') . "\n", LOCK_EX);
+    } catch (Throwable) {
+    }
 }
 
 function getFileMimeType(string $path): string {

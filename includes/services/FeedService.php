@@ -13,9 +13,9 @@ function getAvatarHtml(string $username, string $avatar_url, int $size = 36): st
         }
         return '<img src="' . htmlspecialchars($avatar_url) . '" style="' . $style . 'object-fit:cover;" alt="' . htmlspecialchars($username) . '" loading="lazy" decoding="async">';
     }
-    $letter = strtoupper(substr($username, 0, 1));
-    $fs = round($size * 0.4);
-    return '<div style="' . $style . 'background:linear-gradient(135deg,#0d6efd,#0056b3);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:' . $fs . 'px;color:#fff;">' . $letter . '</div>';
+    $fallbackSeed = trim($username) !== '' ? trim($username) : 'user';
+    $fallbackUrl = 'https://api.dicebear.com/11.x/shadows/svg?seed=' . rawurlencode($fallbackSeed);
+    return '<img src="' . htmlspecialchars($fallbackUrl) . '" style="' . $style . 'object-fit:cover;background:#f1f5f9;" alt="' . htmlspecialchars($username) . '" loading="lazy" decoding="async">';
 }
 
 function renderThreadedComments(array $cbp, int $parent_id, int $post_id, int $depth = 0, bool $isQa = false, bool $isPostOwner = false, string $qaStatus = 'open'): string {

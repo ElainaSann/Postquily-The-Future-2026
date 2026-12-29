@@ -65,11 +65,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $isExemptEmailVerify = isEmailAuthExemptUsername($username) || !isSmtpConfigured();
                 $verificationToken = $isExemptEmailVerify ? '' : bin2hex(random_bytes(32));
-                $stmt = $db->prepare('INSERT INTO users (username, email, password, date_of_birth, is_verified, email_verified, verification_token, verification_method) VALUES (:u,:e,:p,:d,1,:ev,:vt,"email")');
+                $defaultAvatar = generateDefaultAvatarUrl();
+                $stmt = $db->prepare('INSERT INTO users (username, email, password, date_of_birth, avatar_url, is_verified, email_verified, verification_token, verification_method) VALUES (:u,:e,:p,:d,:a,1,:ev,:vt,"email")');
                 $stmt->bindValue(':u', $username);
                 $stmt->bindValue(':e', $email);
                 $stmt->bindValue(':p', $password);
                 $stmt->bindValue(':d', $dob);
+                $stmt->bindValue(':a', $defaultAvatar);
                 $stmt->bindValue(':ev', $isExemptEmailVerify ? 1 : 0, SQLITE3_INTEGER);
                 $stmt->bindValue(':vt', $verificationToken);
                 try {
@@ -81,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 'id' => $newUserId,
                                 'username' => $username,
                                 'role' => 'user',
-                                'avatar_url' => '',
+                                'avatar_url' => $defaultAvatar,
                                 'multi_layer_security' => 0,
                                 'onboarded' => 0,
                                 'date_of_birth' => $dob,
@@ -100,7 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 'id' => $newUserId,
                                 'username' => $username,
                                 'role' => 'user',
-                                'avatar_url' => '',
+                                'avatar_url' => $defaultAvatar,
                                 'multi_layer_security' => 0,
                                 'onboarded' => 0,
                                 'date_of_birth' => $dob,

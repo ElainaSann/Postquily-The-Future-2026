@@ -161,6 +161,9 @@ if (!empty($email)) {
 }
 
 $password = password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT);
+if (empty($picture)) {
+    $picture = generateDefaultAvatarUrl();
+}
 
 $stmt = $db->prepare('INSERT INTO users (username, email, password, microsoft_id, avatar_url, is_verified) VALUES (:u, :e, :p, :m, :a, 1)');
 $stmt->bindValue(':u', $username);
