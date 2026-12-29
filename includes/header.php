@@ -11,12 +11,55 @@ $notif_count = 0;
 $dm_count    = 0;
 $headerQlStatus = null;
 $header_checkin_pending = false;
+$sidebar_inbox_contacts = [];
+$sidebar_user_email = '';
 if (isset($_SESSION['user_id'])) {
-    $notif_count = getUnreadNotifCount($db, (int)$_SESSION['user_id']);
-    $dm_count    = getUnreadDmCount($db, (int)$_SESSION['user_id']);
+    $sidebar_uid = (int)$_SESSION['user_id'];
+    $notif_count = getUnreadNotifCount($db, $sidebar_uid);
+    $dm_count    = getUnreadDmCount($db, $sidebar_uid);
     if (function_exists('getUserQlStatus')) {
-        $headerQlStatus = getUserQlStatus($db, (int)$_SESSION['user_id']);
-        $header_checkin_pending = (($headerQlStatus['last_checkin_date'] ?? '') !== getQlTodayDate($db, (int)$_SESSION['user_id']));
+        $headerQlStatus = getUserQlStatus($db, $sidebar_uid);
+        $header_checkin_pending = (($headerQlStatus['last_checkin_date'] ?? '') !== getQlTodayDate($db, $sidebar_uid));
+    }
+    try {
+        $uEmailStmt = $db->prepare('SELECT email FROM users WHERE id = :id LIMIT 1');
+        if ($uEmailStmt) {
+            $uEmailStmt->bindValue(':id', $sidebar_uid, SQLITE3_INTEGER);
+            $uEmailRow = $uEmailStmt->execute()->fetchArray(SQLITE3_ASSOC);
+            if ($uEmailRow && !empty($uEmailRow['email'])) {
+                $sidebar_user_email = (string)$uEmailRow['email'];
+            }
+        }
+        $inboxStmt = $db->prepare('
+            SELECT
+                u.id AS peer_id,
+                u.username AS peer_username,
+                u.avatar_url AS peer_avatar,
+                m.content AS last_content,
+                m.created_at AS last_at,
+                (SELECT COUNT(*) FROM messages um WHERE um.sender_id = u.id AND um.receiver_id = :uid3 AND um.is_read = 0) AS unread_count
+            FROM messages m
+            JOIN users u ON u.id = CASE WHEN m.sender_id = :uid1 THEN m.receiver_id ELSE m.sender_id END
+            WHERE m.id IN (
+                SELECT MAX(id)
+                FROM messages
+                WHERE sender_id = :uid2 OR receiver_id = :uid4
+                GROUP BY CASE WHEN sender_id = :uid5 THEN receiver_id ELSE sender_id END
+            )
+            ORDER BY m.id DESC
+            LIMIT 3
+        ');
+        if ($inboxStmt) {
+            foreach ([':uid1', ':uid2', ':uid3', ':uid4', ':uid5'] as $p) {
+                $inboxStmt->bindValue($p, $sidebar_uid, SQLITE3_INTEGER);
+            }
+            $inboxRes = $inboxStmt->execute();
+            while ($inboxRes && ($row = $inboxRes->fetchArray(SQLITE3_ASSOC))) {
+                $sidebar_inbox_contacts[] = $row;
+            }
+        }
+    } catch (Throwable) {
+        $sidebar_inbox_contacts = [];
     }
 }
 $effective_lang = function_exists('getEffectiveLanguage') ? getEffectiveLanguage($db) : 'id';
@@ -358,100 +401,264 @@ unset($_SESSION['show_appeal']);
 endif; ?>
 
 <div class="main-container">
-<div class="sidebar-left d-none d-sm-flex flex-column justify-content-between">
-    <div>
-        <a href="<?= $root_path ?>index.php" class="brand-logo"><img src="<?= $root_path ?>logo.png" alt="Postquily"></a>
-
-        <a href="<?= $root_path ?>index.php" class="nav-link-item <?= $current_page === 'home' ? 'active-nav' : '' ?>">
-            <i class="bi bi-house-door-fill"></i><span>Home</span></a>
-
-        <a href="<?= $root_path ?>explore/" class="nav-link-item <?= $current_page === 'explore' ? 'active-nav' : '' ?>">
-            <i class="bi bi-compass"></i><span>Explore</span></a>
-
-        <a href="#" class="nav-link-item" data-bs-toggle="modal" data-bs-target="#searchModal">
-            <i class="bi bi-search"></i><span>Search</span></a>
-
-        <a href="<?= $root_path ?>chat/" class="nav-link-item <?= $current_page === 'chat' ? 'active-nav' : '' ?>">
-            <i class="bi bi-chat-quote-fill"></i><span>Public Chat</span></a>
-
-        <a href="<?= $root_path ?>factions/" class="nav-link-item <?= $current_page === 'factions' ? 'active-nav' : '' ?>">
-            <i class="bi bi-shield-shaded"></i><span>Factions</span></a>
-
-        <a href="<?= $root_path ?>leaderboard/" class="nav-link-item <?= $current_page === 'leaderboard' ? 'active-nav' : '' ?>">
-            <i class="bi bi-trophy<?= $current_page === 'leaderboard' ? '-fill' : '' ?>"></i><span>Leaderboard</span></a>
-
-        <a href="<?= $root_path ?>checkin/" class="nav-link-item <?= $current_page === 'checkin' ? 'active-nav' : '' ?>">
-            <i class="bi bi-calendar2-check<?= $current_page === 'checkin' ? '-fill' : '' ?>"></i><span>Check-in</span>
-            <?php if ($header_checkin_pending): ?><span class="nav-badge" style="background:#f59e0b;color:#111;">!</span><?php endif; ?>
+<?php
+$sbGroupExploreOpen = in_array($current_page, ['explore', 'factions', 'leaderboard'], true);
+$sbGroupActivityOpen = in_array($current_page, ['chat', 'checkin', 'quest'], true);
+$sbGroupServicesOpen = in_array($current_page, ['member', 'support'], true);
+$sbGroupAccountOpen = in_array($current_page, ['bookmarks', 'profile', 'admin'], true);
+$sbHomeActive = ($current_page === 'home');
+$sbRoleLabel = strtolower((string)($_SESSION['role'] ?? 'user')) === 'superadmin'
+    ? 'Super Admin'
+    : (strtolower((string)($_SESSION['role'] ?? 'user')) === 'admin' ? 'Admin' : 'Member');
+$sbUserSubtitle = $sidebar_user_email !== '' ? $sidebar_user_email : $sbRoleLabel;
+?>
+<aside class="sidebar-left pq-sb d-none d-sm-flex flex-column justify-content-between" aria-label="Navigasi Utama">
+    <div class="pq-sb-top">
+        <!-- Brand Header -->
+        <a href="<?= $root_path ?>index.php" class="pq-sb-brand">
+            <img src="<?= $root_path ?>logo.png" alt="Postquily" class="pq-sb-brand-logo">
+            <div class="pq-sb-brand-text">
+                <span class="pq-sb-brand-name">Postquily</span>
+                <span class="pq-sb-brand-sub">Social Community Platform</span>
+            </div>
         </a>
 
-        <a href="<?= $root_path ?>quest/" class="nav-link-item <?= $current_page === 'quest' ? 'active-nav' : '' ?>">
-            <?= function_exists('getQlOriginalIconSvg') ? getQlOriginalIconSvg(22, $current_page === 'quest' ? 'nav-active' : 'nav') : '<i class="bi bi-award"></i>' ?><span>Daily Quest</span></a>
+        <div class="pq-sb-divider"></div>
 
-        <a href="#" class="nav-link-item js-ai-notif-trigger" onclick="event.preventDefault(); openAiMigrationNotif();">
-            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg><span>Postquily AI</span></a>
+        <!-- Primary Nav -->
+        <nav class="pq-sb-nav">
+            <a href="<?= $root_path ?>index.php" class="pq-sb-item pq-sb-primary<?= $sbHomeActive ? ' is-active' : '' ?>" title="Home">
+                <i class="bi bi-house-door<?= $sbHomeActive ? '-fill' : '' ?>"></i>
+                <span class="pq-sb-label">Home</span>
+            </a>
 
-        <a href="<?= $root_path ?>member/" class="nav-link-item <?= $current_page === 'member' ? 'active-nav' : '' ?>">
-            <i class="bi bi-award<?= $current_page === 'member' ? '-fill' : '' ?>"></i><span>Member</span></a>
+            <!-- Group: Jelajahi -->
+            <div class="pq-sb-group<?= $sbGroupExploreOpen ? ' is-open' : '' ?>">
+                <button type="button" class="pq-sb-item pq-sb-group-toggle" aria-expanded="<?= $sbGroupExploreOpen ? 'true' : 'false' ?>" title="Jelajahi">
+                    <i class="bi bi-grid"></i>
+                    <span class="pq-sb-label">Jelajahi</span>
+                    <i class="bi bi-chevron-down pq-sb-chevron"></i>
+                </button>
+                <div class="pq-sb-submenu">
+                    <a href="<?= $root_path ?>explore/" class="pq-sb-subitem<?= $current_page === 'explore' ? ' is-active' : '' ?>" title="Explore">
+                        <i class="bi bi-compass"></i><span>Explore</span>
+                    </a>
+                    <a href="#" class="pq-sb-subitem" data-bs-toggle="modal" data-bs-target="#searchModal" title="Search">
+                        <i class="bi bi-search"></i><span>Search</span>
+                    </a>
+                    <a href="<?= $root_path ?>factions/" class="pq-sb-subitem<?= $current_page === 'factions' ? ' is-active' : '' ?>" title="Factions">
+                        <i class="bi bi-shield-shaded"></i><span>Factions</span>
+                    </a>
+                    <a href="<?= $root_path ?>leaderboard/" class="pq-sb-subitem<?= $current_page === 'leaderboard' ? ' is-active' : '' ?>" title="Leaderboard">
+                        <i class="bi bi-trophy<?= $current_page === 'leaderboard' ? '-fill' : '' ?>"></i><span>Leaderboard</span>
+                    </a>
+                </div>
+            </div>
 
-        <a href="<?= $root_path ?>support/" class="nav-link-item <?= $current_page === 'support' ? 'active-nav' : '' ?>">
-            <i class="bi bi-life-preserver"></i><span>Support</span></a>
+            <!-- Group: Aktivitas -->
+            <div class="pq-sb-group<?= $sbGroupActivityOpen ? ' is-open' : '' ?>">
+                <button type="button" class="pq-sb-item pq-sb-group-toggle" aria-expanded="<?= $sbGroupActivityOpen ? 'true' : 'false' ?>" title="Aktivitas">
+                    <i class="bi bi-pie-chart"></i>
+                    <span class="pq-sb-label">Aktivitas</span>
+                    <?php if ($header_checkin_pending): ?><span class="pq-sb-dot-amber" title="Check-in tersedia"></span><?php endif; ?>
+                    <i class="bi bi-chevron-down pq-sb-chevron"></i>
+                </button>
+                <div class="pq-sb-submenu">
+                    <a href="<?= $root_path ?>chat/" class="pq-sb-subitem<?= $current_page === 'chat' ? ' is-active' : '' ?>" title="Public Chat">
+                        <i class="bi bi-chat-quote"></i><span>Public Chat</span>
+                    </a>
+                    <a href="<?= $root_path ?>checkin/" class="pq-sb-subitem<?= $current_page === 'checkin' ? ' is-active' : '' ?>" title="Check-in">
+                        <i class="bi bi-calendar2-check"></i><span>Check-in</span>
+                        <?php if ($header_checkin_pending): ?><span class="pq-sb-pill-warn">!</span><?php endif; ?>
+                    </a>
+                    <a href="<?= $root_path ?>quest/" class="pq-sb-subitem<?= $current_page === 'quest' ? ' is-active' : '' ?>" title="Daily Quest">
+                        <?= function_exists('getQlOriginalIconSvg') ? getQlOriginalIconSvg(16, $current_page === 'quest' ? 'nav-active' : 'nav') : '<i class="bi bi-award"></i>' ?><span>Daily Quest</span>
+                    </a>
+                </div>
+            </div>
 
+            <!-- Group: Layanan -->
+            <div class="pq-sb-group<?= $sbGroupServicesOpen ? ' is-open' : '' ?>">
+                <button type="button" class="pq-sb-item pq-sb-group-toggle" aria-expanded="<?= $sbGroupServicesOpen ? 'true' : 'false' ?>" title="Layanan">
+                    <i class="bi bi-bag"></i>
+                    <span class="pq-sb-label">Layanan</span>
+                    <i class="bi bi-chevron-down pq-sb-chevron"></i>
+                </button>
+                <div class="pq-sb-submenu">
+                    <a href="#" class="pq-sb-subitem js-ai-notif-trigger" onclick="event.preventDefault(); openAiMigrationNotif();" title="Postquily AI">
+                        <i class="bi bi-stars"></i><span>Postquily AI</span>
+                    </a>
+                    <a href="<?= $root_path ?>member/" class="pq-sb-subitem<?= $current_page === 'member' ? ' is-active' : '' ?>" title="Member">
+                        <i class="bi bi-award<?= $current_page === 'member' ? '-fill' : '' ?>"></i><span>Member</span>
+                    </a>
+                    <a href="<?= $root_path ?>support/" class="pq-sb-subitem<?= $current_page === 'support' ? ' is-active' : '' ?>" title="Support">
+                        <i class="bi bi-life-preserver"></i><span>Support</span>
+                    </a>
+                </div>
+            </div>
+
+            <?php if (isset($_SESSION['user_id'])): ?>
+            <!-- Group: Akun -->
+            <div class="pq-sb-group<?= $sbGroupAccountOpen ? ' is-open' : '' ?>">
+                <button type="button" class="pq-sb-item pq-sb-group-toggle" aria-expanded="<?= $sbGroupAccountOpen ? 'true' : 'false' ?>" title="Akun">
+                    <i class="bi bi-people"></i>
+                    <span class="pq-sb-label">Akun</span>
+                    <i class="bi bi-chevron-down pq-sb-chevron"></i>
+                </button>
+                <div class="pq-sb-submenu">
+                    <a href="<?= $root_path ?>bookmarks/" class="pq-sb-subitem<?= $current_page === 'bookmarks' ? ' is-active' : '' ?>" title="Bookmarks">
+                        <i class="bi bi-bookmark<?= $current_page === 'bookmarks' ? '-fill' : '' ?>"></i><span>Bookmarks</span>
+                    </a>
+                    <a href="<?= $root_path ?>profile/<?= urlencode($_SESSION['username']) ?>" class="pq-sb-subitem<?= $current_page === 'profile' ? ' is-active' : '' ?>" title="Profile">
+                        <i class="bi bi-person-circle"></i><span>Profile</span>
+                    </a>
+                    <?php if (isSuperAdmin()): ?>
+                    <a href="<?= $root_path ?>admin/" class="pq-sb-subitem pq-sb-subitem-danger<?= $current_page === 'admin' ? ' is-active' : '' ?>" title="Admin Panel">
+                        <i class="bi bi-shield-fill-exclamation"></i><span>Admin</span>
+                    </a>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <!-- Direct Links: Notifications & Messages (tablet-friendly & quick access) -->
+            <a href="<?= $root_path ?>notifications/" class="pq-sb-item<?= $current_page === 'notifications' ? ' is-active' : '' ?>" title="Notifications">
+                <i class="bi bi-bell<?= $notif_count > 0 ? '-fill' : '' ?>"></i>
+                <span class="pq-sb-label">Notifications</span>
+                <?php if ($notif_count > 0): ?><span class="pq-sb-count"><?= $notif_count > 99 ? '99+' : $notif_count ?></span><?php endif; ?>
+            </a>
+
+            <button type="button" class="btn btn-primary w-100 pq-sb-cta d-none d-lg-flex align-items-center justify-content-center gap-2" data-bs-toggle="modal" data-bs-target="#postModal">
+                <i class="bi bi-plus-lg"></i><span>New Post</span>
+            </button>
+            <?php else: ?>
+            <a href="#" class="pq-sb-item" data-bs-toggle="modal" data-bs-target="#authModal" title="Login / Daftar">
+                <i class="bi bi-person-circle"></i>
+                <span class="pq-sb-label">Profile</span>
+            </a>
+            <button type="button" class="btn btn-primary w-100 pq-sb-cta d-none d-lg-flex align-items-center justify-content-center gap-2" data-bs-toggle="modal" data-bs-target="#authModal">
+                <span>Join Now</span>
+            </button>
+            <?php endif; ?>
+        </nav>
+    </div>
+
+    <div class="pq-sb-bottom">
         <?php if (isset($_SESSION['user_id'])): ?>
-        <a href="<?= $root_path ?>notifications/" class="nav-link-item <?= $current_page === 'notifications' ? 'active-nav' : '' ?>">
-            <i class="bi bi-bell<?= $notif_count > 0 ? '-fill' : '' ?>"></i>
-            <span>Notifications</span>
-            <?php if ($notif_count > 0): ?><span class="nav-badge"><?= $notif_count > 9 ? '9+' : $notif_count ?></span><?php endif; ?>
-        </a>
-
-        <a href="<?= $root_path ?>dm/" class="nav-link-item <?= $current_page === 'dm' ? 'active-nav' : '' ?>">
-            <i class="bi bi-envelope<?= $dm_count > 0 ? '-fill' : '' ?>"></i>
-            <span>Messages</span>
-            <?php if ($dm_count > 0): ?><span class="nav-badge"><?= $dm_count > 9 ? '9+' : $dm_count ?></span><?php endif; ?>
-        </a>
-
-        <a href="<?= $root_path ?>bookmarks/" class="nav-link-item <?= $current_page === 'bookmarks' ? 'active-nav' : '' ?>">
-            <i class="bi bi-bookmark<?= $current_page === 'bookmarks' ? '-fill' : '' ?>"></i><span>Bookmarks</span></a>
-
-        <a href="<?= $root_path ?>profile/<?= urlencode($_SESSION['username']) ?>" class="nav-link-item <?= $current_page === 'profile' ? 'active-nav' : '' ?>">
-            <i class="bi bi-person-circle"></i><span>Profile</span></a>
-
-        <?php if (isSuperAdmin()): ?>
-        <a href="<?= $root_path ?>admin/" class="nav-link-item <?= $current_page === 'admin' ? 'active-nav' : '' ?>" style="color:#c00">
-            <i class="bi bi-shield-fill-exclamation"></i><span>Admin</span></a>
-        <?php endif; ?>
-
-        <button class="btn btn-primary w-100 rounded-pill py-2 fw-bold mt-3 d-none d-lg-block shadow-sm" data-bs-toggle="modal" data-bs-target="#postModal">
-            New Post</button>
-
-        <?php else: ?>
-        <a href="#" class="nav-link-item" data-bs-toggle="modal" data-bs-target="#authModal">
-            <i class="bi bi-person-circle"></i><span>Profile</span></a>
-        <button class="btn btn-primary w-100 rounded-pill py-2 fw-bold mt-3 mb-2 d-none d-lg-block shadow-sm" data-bs-toggle="modal" data-bs-target="#authModal">
-            Join Now</button>
-        <?php endif; ?>
-    </div>
-
-    <?php if (isset($_SESSION['user_id'])): ?>
-    <div class="mb-4 dropdown">
-        <div class="d-flex align-items-center gap-2 p-2" data-bs-toggle="dropdown" style="cursor:pointer;">
-            <div class="modern-avatar" style="width:40px;height:40px;font-size:1rem;">
-                <?= getAvatarHtml($_SESSION['username'], $_SESSION['avatar_url'] ?? '', 40) ?>
+        <!-- Inbox Section -->
+        <div class="pq-sb-inbox d-none d-lg-block">
+            <div class="pq-sb-inbox-head">
+                <span class="pq-sb-inbox-title">Inbox</span>
+                <div class="d-flex align-items-center gap-1">
+                    <?php if ($dm_count > 0): ?>
+                    <span class="pq-sb-inbox-badge"><?= $dm_count > 99 ? '99+' : $dm_count ?></span>
+                    <?php else: ?>
+                    <span class="pq-sb-inbox-badge is-zero">0</span>
+                    <?php endif; ?>
+                    <a href="<?= $root_path ?>dm/" class="pq-sb-inbox-more" title="Buka semua pesan"><i class="bi bi-three-dots-vertical"></i></a>
+                </div>
             </div>
-            <div class="d-none d-lg-block">
-                <div class="fw-bold d-inline-flex align-items-center gap-1 flex-wrap" style="font-size:.9rem;"><span>@<?= htmlspecialchars($_SESSION['username']) ?></span><?= getAdminCheckmarkHtml($_SESSION['role'] ?? 'user', 14, (int)($headerQlStatus['level'] ?? 1)) ?></div>
+
+            <?php if (!empty($sidebar_inbox_contacts)): ?>
+            <div class="pq-sb-inbox-list">
+                <?php foreach ($sidebar_inbox_contacts as $ic):
+                    $icName = (string)($ic['peer_username'] ?? 'user');
+                    $icAvatar = (string)($ic['peer_avatar'] ?? '');
+                    $icPreview = trim((string)($ic['last_content'] ?? ''));
+                    $icUnread = (int)($ic['unread_count'] ?? 0);
+                    if ($icPreview === '') {
+                        $icPreview = 'Pesan baru';
+                    }
+                    $icPreview = function_exists('mb_strimwidth') ? mb_strimwidth($icPreview, 0, 22, '…') : substr($icPreview, 0, 22);
+                ?>
+                <div class="pq-sb-inbox-row">
+                    <a href="<?= $root_path ?>dm/?user=<?= (int)$ic['peer_id'] ?>" class="pq-sb-inbox-user">
+                        <div class="pq-sb-inbox-avatar">
+                            <?= getAvatarHtml($icName, $icAvatar, 36) ?>
+                            <span class="pq-sb-status-dot<?= $icUnread > 0 ? ' is-online' : ' is-idle' ?>"></span>
+                        </div>
+                        <div class="pq-sb-inbox-meta">
+                            <span class="pq-sb-inbox-name">@<?= htmlspecialchars($icName) ?></span>
+                            <span class="pq-sb-inbox-preview"><span class="pq-sb-mini-dot<?= $icUnread > 0 ? ' is-online' : ' is-idle' ?>"></span><?= htmlspecialchars($icPreview) ?></span>
+                        </div>
+                    </a>
+                    <a href="<?= $root_path ?>dm/?user=<?= (int)$ic['peer_id'] ?>" class="pq-sb-chat-btn" title="Chat dengan @<?= htmlspecialchars($icName) ?>">
+                        <i class="bi bi-chat-dots"></i>
+                    </a>
+                </div>
+                <?php endforeach; ?>
             </div>
+            <?php else: ?>
+            <a href="<?= $root_path ?>dm/" class="pq-sb-inbox-empty">
+                <i class="bi bi-chat-left-text"></i>
+                <span>Belum ada pesan masuk</span>
+            </a>
+            <?php endif; ?>
         </div>
-        <ul class="dropdown-menu border-0 shadow rounded-4">
-            <li><a class="dropdown-item" href="<?= $root_path ?>profile/<?= urlencode($_SESSION['username']) ?>">View Profile</a></li>
-            <li><hr class="dropdown-divider"></li>
-            <li><form method="POST"><?= csrfField() ?><button name="logout" class="dropdown-item text-danger">Logout</button></form></li>
-        </ul>
+
+        <!-- Bottom Utility Pill Bar -->
+        <div class="pq-sb-utils d-none d-lg-flex">
+            <a href="<?= $root_path ?>chat/" class="pq-sb-util-pill" title="Public Chat">
+                <i class="bi bi-chat-quote"></i>
+            </a>
+            <a href="<?= $root_path ?>notifications/" class="pq-sb-util-pill pq-sb-util-icon" title="Notifications">
+                <i class="bi bi-bell"></i>
+                <?php if ($notif_count > 0): ?><span class="pq-sb-util-dot"></span><?php endif; ?>
+            </a>
+            <a href="<?= $root_path ?>dm/" class="pq-sb-util-pill pq-sb-util-icon" title="Messages">
+                <i class="bi bi-envelope"></i>
+                <?php if ($dm_count > 0): ?><span class="pq-sb-util-dot"></span><?php endif; ?>
+            </a>
+            <button type="button" class="pq-sb-util-pill pq-sb-util-icon" data-bs-toggle="modal" data-bs-target="#postModal" title="New Post">
+                <i class="bi bi-plus-circle"></i>
+            </button>
+        </div>
+
+        <!-- User Profile Card -->
+        <div class="dropdown pq-sb-profile-wrap">
+            <div class="pq-sb-profile-card" data-bs-toggle="dropdown" aria-expanded="false">
+                <div class="pq-sb-profile-avatar">
+                    <?= getAvatarHtml($_SESSION['username'], $_SESSION['avatar_url'] ?? '', 36) ?>
+                    <span class="pq-sb-status-dot is-online"></span>
+                </div>
+                <div class="pq-sb-profile-info d-none d-lg-flex">
+                    <div class="pq-sb-profile-name">
+                        <span>@<?= htmlspecialchars($_SESSION['username']) ?></span><?= getAdminCheckmarkHtml($_SESSION['role'] ?? 'user', 13, (int)($headerQlStatus['level'] ?? 1)) ?>
+                    </div>
+                    <div class="pq-sb-profile-sub text-truncate"><?= htmlspecialchars($sbUserSubtitle) ?></div>
+                </div>
+                <i class="bi bi-three-dots-vertical pq-sb-profile-more d-none d-lg-inline-flex"></i>
+            </div>
+            <ul class="dropdown-menu border-0 shadow rounded-4 pq-sb-dropdown">
+                <li><a class="dropdown-item" href="<?= $root_path ?>profile/<?= urlencode($_SESSION['username']) ?>"><i class="bi bi-person me-2"></i>View Profile</a></li>
+                <li><a class="dropdown-item" href="<?= $root_path ?>bookmarks/"><i class="bi bi-bookmark me-2"></i>Bookmarks</a></li>
+                <?php if (isSuperAdmin()): ?>
+                <li><a class="dropdown-item" href="<?= $root_path ?>admin/"><i class="bi bi-shield-lock me-2"></i>Admin Panel</a></li>
+                <?php endif; ?>
+                <li><hr class="dropdown-divider"></li>
+                <li><form method="POST"><?= csrfField() ?><button name="logout" class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Logout</button></form></li>
+            </ul>
+        </div>
+        <?php else: ?>
+        <div class="pq-sb-guest-card">
+            <button class="btn btn-outline-dark w-100 rounded-pill py-2 fw-semibold" data-bs-toggle="modal" data-bs-target="#authModal">Login</button>
+        </div>
+        <?php endif; ?>
     </div>
-    <?php else: ?>
-    <div class="mb-4 mt-2"><button class="btn btn-outline-dark w-100 rounded-pill" data-bs-toggle="modal" data-bs-target="#authModal">Login</button></div>
-    <?php endif; ?>
-</div>
+</aside>
+
+<script<?= function_exists('cspNonce') ? ' nonce="' . htmlspecialchars(cspNonce(), ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
+(function() {
+    var toggles = document.querySelectorAll('.pq-sb-group-toggle');
+    toggles.forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var group = btn.closest('.pq-sb-group');
+            if (!group) return;
+            var isOpen = group.classList.toggle('is-open');
+            btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        });
+    });
+})();
+</script>
 
 <div class="feed-center<?= !empty($wide_layout) ? ' feed-center-wide' : '' ?>">
 <div class="p-3 border-bottom sticky-top d-flex align-items-center justify-content-between gap-2" style="background:rgba(255,255,255,.98);z-index:100;">
