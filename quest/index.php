@@ -81,9 +81,6 @@ require '../includes/header.php';
                     Selesaikan tugas harian untuk membuka kotak bonus ekstra QLE!
                 </div>
             </div>
-            <span class="badge rounded-pill" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;font-size:.75rem;">
-                Putaran ini: <?= $completedCount ?> / <?= $totalQuests ?>
-            </span>
         </div>
 
         <div class="ql-ms-inner">

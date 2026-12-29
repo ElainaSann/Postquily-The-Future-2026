@@ -1072,7 +1072,6 @@ function renderQlTimezoneBoxHtml(array $tzInfo, bool $isLoggedIn): string {
         . '    <span style="font-size:.78rem;font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums;">' . $code . ' <span style="font-weight:500;color:#64748b;">(' . $offset . ')</span></span>'
         . '    <span style="font-size:.74rem;color:#64748b;font-variant-numeric:tabular-nums;">' . $weekdayName . ' (Hari ' . $weekdayNum . '/7) · ' . $localTime . '</span>'
         . '  </div>'
-        . '  <span style="background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe;border-radius:999px;padding:2px 9px;font-size:.68rem;font-weight:700;letter-spacing:.02em;">Admin Badges Only</span>'
         . '</div>'
         . '<div class="d-flex align-items-center justify-content-between flex-wrap gap-2" style="padding-top:10px;">'
         . '  <div class="d-inline-flex align-items-center" style="background:#f1f5f9;border:1px solid #e2e8f0;border-radius:9px;padding:3px;gap:3px;">'
