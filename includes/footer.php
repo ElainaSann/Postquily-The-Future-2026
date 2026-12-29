@@ -387,8 +387,7 @@
                         <!-- STEP 1: Akun (Username & Email) -->
                         <div class="reg-step-pane active" id="regPane1">
                             <div class="text-start mb-3">
-                                <div class="d-flex align-items-center justify-content-between">
-                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1 small fw-bold">Langkah 1/3</span>
+                                <div class="d-flex align-items-center justify-content-end">
                                     <span class="text-muted small">Data Akun</span>
                                 </div>
                                 <h5 class="fw-bold mt-2 mb-1">Mulai Akun Baru</h5>
@@ -500,37 +499,12 @@
                                 </div>
                             </div>
 
-                            <!-- Pilihan Metode Verifikasi -->
+                            <!-- Metode Verifikasi: Email -->
+                            <input type="hidden" name="verification_method" value="email">
                             <div class="mb-3 p-3 bg-light rounded-4 border text-start">
-                                <label class="form-label small fw-bold text-muted d-block mb-2">Metode Verifikasi Akun:</label>
-                                <div class="d-flex gap-2">
-                                    <div class="form-check flex-fill p-2 bg-white rounded-3 border">
-                                        <input class="form-check-input ms-0 me-2" type="radio" name="verification_method" id="verifEmailOpt" value="email" checked onchange="toggleRegVerifMethod('email')">
-                                        <label class="form-check-label fw-semibold small" for="verifEmailOpt" style="cursor:pointer;">
-                                            <i class="bi bi-envelope-fill text-primary me-1"></i> Email
-                                        </label>
-                                    </div>
-                                    <div class="form-check flex-fill p-2 bg-white rounded-3 border">
-                                        <input class="form-check-input ms-0 me-2" type="radio" name="verification_method" id="verifWaOpt" value="whatsapp" onchange="toggleRegVerifMethod('whatsapp')">
-                                        <label class="form-check-label fw-semibold small" for="verifWaOpt" style="cursor:pointer;">
-                                            <i class="bi bi-whatsapp text-success me-1"></i> WhatsApp
-                                        </label>
-                                    </div>
-                                </div>
-
-                                <!-- Input khusus WhatsApp -->
-                                <div id="waRegFields" class="d-none mt-3">
-                                    <label class="form-label small fw-bold text-muted mb-1">Nomor WhatsApp &amp; Kode OTP:</label>
-                                    <div class="input-group mb-2">
-                                        <input type="tel" name="phone_number" id="regPhoneInput" class="form-control bg-white" placeholder="Contoh: 085183686282">
-                                        <button type="button" class="btn btn-success fw-bold px-3 btn-sm" id="btnSendWaOtp" onclick="requestRegWaOtp()">
-                                            <i class="bi bi-send me-1"></i> Kirim OTP
-                                        </button>
-                                    </div>
-                                    <div class="mb-1">
-                                        <input type="text" name="whatsapp_otp" id="regWaOtpInput" class="form-control bg-white" placeholder="Masukkan 6 digit kode OTP WA" maxlength="6" pattern="[0-9]{6}" inputmode="numeric">
-                                    </div>
-                                    <div id="waOtpFeedback" class="small d-none"></div>
+                                <label class="form-label small fw-bold text-muted d-block mb-1">Metode Verifikasi Akun:</label>
+                                <div class="fw-semibold small text-dark">
+                                    <i class="bi bi-envelope-fill text-primary me-1"></i> Verifikasi melalui Email
                                 </div>
                             </div>
 
@@ -1175,89 +1149,6 @@ window.ROOT_PATH = <?= json_encode((string)$root_path, JSON_HEX_TAG | JSON_HEX_A
 window.API_PATH = window.ROOT_PATH + 'api/';
 window.PQ_IS_AD_FREE_USER = <?= (!empty($_SESSION['user_id']) && function_exists('isPremiumUser') && isPremiumUser($db, (int)$_SESSION['user_id'])) ? 'true' : 'false' ?>;
 window.PQ_USER_PERKS = <?= json_encode($footerPerks, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-
-window.toggleRegVerifMethod = function(method) {
-    var waFields = document.getElementById('waRegFields');
-    var phoneInp = document.getElementById('regPhoneInput');
-    var otpInp = document.getElementById('regWaOtpInput');
-    if (method === 'whatsapp') {
-        if (waFields) waFields.classList.remove('d-none');
-        if (phoneInp) phoneInp.required = true;
-        if (otpInp) otpInp.required = true;
-    } else {
-        if (waFields) waFields.classList.add('d-none');
-        if (phoneInp) { phoneInp.required = false; phoneInp.value = ''; }
-        if (otpInp) { otpInp.required = false; otpInp.value = ''; }
-    }
-};
-
-window.requestRegWaOtp = function() {
-    var phoneInp = document.getElementById('regPhoneInput');
-    var btn = document.getElementById('btnSendWaOtp');
-    var fb = document.getElementById('waOtpFeedback');
-    var phone = (phoneInp ? phoneInp.value : '').trim();
-    var csrf = typeof getCsrfToken === 'function' ? getCsrfToken() : (window.POSTQUILY_CSRF || '');
-
-    if (!phone || phone.length < 9) {
-        if (fb) {
-            fb.className = 'small text-danger mt-1';
-            fb.textContent = 'Masukkan nomor WhatsApp yang valid terlebih dahulu.';
-            fb.classList.remove('d-none');
-        }
-        return;
-    }
-
-    if (btn) btn.disabled = true;
-    if (fb) {
-        fb.className = 'small text-muted mt-1';
-        fb.textContent = 'Mengirim kode OTP via WhatsApp...';
-        fb.classList.remove('d-none');
-    }
-
-    var fd = new FormData();
-    fd.append('phone', phone);
-    fd.append('csrf_token', csrf);
-
-    fetch((window.ROOT_PATH || '') + 'api/send_whatsapp_otp.php', {
-        method: 'POST',
-        headers: { 'X-CSRF-Token': csrf },
-        body: fd
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-        if (data && data.success) {
-            if (fb) {
-                fb.className = 'small text-success mt-1';
-                fb.textContent = data.message || 'OTP berhasil dikirim ke nomor WhatsApp Anda!';
-            }
-            var countdown = 60;
-            var timer = setInterval(function() {
-                countdown--;
-                if (btn) btn.textContent = 'Tunggu (' + countdown + 's)';
-                if (countdown <= 0) {
-                    clearInterval(timer);
-                    if (btn) {
-                        btn.disabled = false;
-                        btn.innerHTML = '<i class="bi bi-send me-1"></i> Kirim Ulang';
-                    }
-                }
-            }, 1000);
-        } else {
-            if (btn) btn.disabled = false;
-            if (fb) {
-                fb.className = 'small text-danger mt-1';
-                fb.textContent = (data && data.error) ? data.error : 'Gagal mengirim OTP.';
-            }
-        }
-    })
-    .catch(function() {
-        if (btn) btn.disabled = false;
-        if (fb) {
-            fb.className = 'small text-danger mt-1';
-            fb.textContent = 'Terjadi kesalahan jaringan atau bot WhatsApp belum aktif.';
-        }
-    });
-};
 </script>
 <script src="<?= htmlspecialchars($root_path) ?>assets/js/postquily-core.js?v=<?= filemtime(ROOT . '/assets/js/postquily-core.js') ?>"></script>
 <?php

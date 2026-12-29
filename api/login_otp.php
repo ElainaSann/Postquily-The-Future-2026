@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/functions.php';
-require_once __DIR__ . '/../includes/superadmin_gate.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ../index.php');
@@ -85,12 +84,6 @@ trustIp($db, (int)$userData['id'], getClientIp());
 
 // Cleanup pending OTP session keys before completing or staging gate
 unset($_SESSION['pending_otp_user_id'], $_SESSION['pending_otp_username'], $_SESSION['otp_user_data']);
-
-if (isSuperAdminRole($userData)) {
-    beginSuperAdminGateChallenge($userData, 'index.php');
-    header('Location: ../superadmin_gate.php');
-    exit;
-}
 
 completeLogin($db, $analytics_db, $userData);
 

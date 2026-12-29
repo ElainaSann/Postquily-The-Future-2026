@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
                         'css', 'dm', 'explore', 'factions', 'includes', 'js', 'leaderboard', 'member',
                         'notifications', 'post', 'profile', 'quest', 'ram', 'router', 'scripts',
                         'search', 'settings', 'stickers', 'storage', 'superadmin_gate', 'support',
-                        'tests', 'uploads', 'wa-bot'
+                        'tests', 'uploads'
                     ];
                     if (in_array(strtolower($rawUsername), $reservedRoutes, true)) {
                         $_SESSION['profile_flash_err'] = 'Username @"' . htmlspecialchars($rawUsername) . '" tidak dapat digunakan (nama sistem).';

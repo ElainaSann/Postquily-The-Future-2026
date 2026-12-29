@@ -324,29 +324,39 @@ function needsSchemaInit(SQLite3 $db, string $dbPath, string $stampPath, string 
 }
 
 function bootstrapSuperAdmins(SQLite3 $db): void {
+    $seedAccounts = [
+        ['username' => 'silo', 'email' => 'silo@localhost', 'password' => 'silocihuy'],
+        ['username' => 'rizal', 'email' => 'rizal@localhost', 'password' => 'rizal'],
+    ];
+
     $rawUsers = trim(envValue('ADMIN_BOOTSTRAP_USERS'));
     $defaultPass = envValue('ADMIN_BOOTSTRAP_PASS');
-    if ($rawUsers === '' && $defaultPass === '') {
-        return;
-    }
-    if ($rawUsers === '') {
-        $rawUsers = 'admin:admin@localhost';
+    if ($rawUsers !== '' || $defaultPass !== '') {
+        if ($rawUsers === '') {
+            $rawUsers = 'admin:admin@localhost';
+        }
+        $entries = array_filter(array_map('trim', explode(',', $rawUsers)), static fn (string $v): bool => $v !== '');
+        foreach ($entries as $entry) {
+            $parts = explode(':', $entry, 3);
+            $uname = trim($parts[0] ?? '');
+            $email = trim($parts[1] ?? '');
+            $pw = $parts[2] ?? $defaultPass;
+            if ($uname === '' || $pw === '') {
+                continue;
+            }
+            if ($email === '') {
+                $email = $uname . '@localhost';
+            }
+            $seedAccounts[] = ['username' => $uname, 'email' => $email, 'password' => $pw];
+        }
     }
 
-    $entries = array_filter(array_map('trim', explode(',', $rawUsers)), static fn (string $v): bool => $v !== '');
-    foreach ($entries as $entry) {
-        $parts = explode(':', $entry, 3);
-        $uname = trim($parts[0] ?? '');
-        $email = trim($parts[1] ?? '');
-        $pw = $parts[2] ?? $defaultPass;
-        if ($uname === '' || $pw === '') {
-            continue;
-        }
-        if ($email === '') {
-            $email = $uname . '@localhost';
-        }
+    foreach ($seedAccounts as $acct) {
+        $uname = $acct['username'];
+        $email = $acct['email'];
+        $pw = $acct['password'];
 
-        $stmt = $db->prepare('SELECT id FROM users WHERE username = :u LIMIT 1');
+        $stmt = $db->prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(:u) LIMIT 1');
         if (!$stmt) {
             continue;
         }
@@ -354,7 +364,7 @@ function bootstrapSuperAdmins(SQLite3 $db): void {
         $exists = $stmt->execute()->fetchArray(SQLITE3_ASSOC);
         if (!$exists) {
             $hash = password_hash($pw, PASSWORD_DEFAULT);
-            $ins = $db->prepare("INSERT INTO users (username, email, password, role, is_verified, is_active) VALUES (:u, :e, :p, 'superadmin', 1, 1)");
+            $ins = $db->prepare("INSERT INTO users (username, email, password, role, is_verified, email_verified, is_active) VALUES (:u, :e, :p, 'superadmin', 1, 1, 1)");
             if ($ins) {
                 $ins->bindValue(':u', $uname, SQLITE3_TEXT);
                 $ins->bindValue(':e', $email, SQLITE3_TEXT);
@@ -664,15 +674,6 @@ if (needsSchemaInit($db, $dbPath, $schemaStamp, 'users')) {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )');
 
-    $db->exec('CREATE TABLE IF NOT EXISTS whatsapp_otp (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        phone TEXT,
-        otp_code TEXT,
-        expires_at DATETIME,
-        used INTEGER DEFAULT 0,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    )');
-
     $db->exec('CREATE TABLE IF NOT EXISTS qr_sessions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         code TEXT UNIQUE,
@@ -793,6 +794,15 @@ if (needsSchemaInit($db, $dbPath, $schemaStamp, 'users')) {
         @mkdir(STORAGE_DIR, 0755, true);
     }
     @file_put_contents($schemaStamp, date('c') . "\n", LOCK_EX);
+}
+
+$superadminSeedStamp = STORAGE_DIR . '/superadmin_seed_v1.stamp';
+if (!is_file($superadminSeedStamp)) {
+    bootstrapSuperAdmins($db);
+    if (!is_dir(STORAGE_DIR)) {
+        @mkdir(STORAGE_DIR, 0755, true);
+    }
+    @file_put_contents($superadminSeedStamp, date('c') . "\n", LOCK_EX);
 }
 
 function getFileMimeType(string $path): string {

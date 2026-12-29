@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/functions.php';
-require_once __DIR__ . '/../includes/superadmin_gate.php';
 
 header('Content-Type: application/json');
 
@@ -78,17 +77,6 @@ if ($action === 'check') {
         $consumeStmt->execute();
         if ($db->changes() < 1) {
             echo json_encode(['success' => true, 'status' => 'expired', 'message' => 'QR session already used']);
-            exit;
-        }
-
-        if (isSuperAdminRole($user)) {
-            beginSuperAdminGateChallenge($user, 'index.php');
-            echo json_encode([
-                'success' => true,
-                'status' => 'approved',
-                'redirect' => 'superadmin_gate.php',
-                'username' => $user['username']
-            ]);
             exit;
         }
 

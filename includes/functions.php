@@ -172,50 +172,6 @@ function verifyHCaptcha(string $token, ?string $remoteIp = null): bool {
 }
 
 /**
- * Send WhatsApp OTP via local Node.js bot service.
- */
-function sendWhatsAppOtp(string $phone, string $code): array {
-    $cleanPhone = preg_replace('/[^0-9]/', '', $phone);
-    if ($cleanPhone === '') {
-        return ['success' => false, 'error' => 'Nomor WhatsApp tidak valid.'];
-    }
-    if (str_starts_with($cleanPhone, '0')) {
-        $cleanPhone = '62' . substr($cleanPhone, 1);
-    } elseif (str_starts_with($cleanPhone, '8')) {
-        $cleanPhone = '62' . $cleanPhone;
-    }
-
-    $payload = json_encode([
-        'phone' => $cleanPhone,
-        'code'  => $code,
-    ]);
-
-    $botPort = (int)(defined('WA_BOT_PORT') ? WA_BOT_PORT : 3001);
-    $url = "http://127.0.0.1:{$botPort}/send-otp";
-
-    if (function_exists('curl_init')) {
-        $ch = curl_init($url);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
-        $res = curl_exec($ch);
-        curl_close($ch);
-
-        if ($res !== false && is_string($res)) {
-            $data = json_decode($res, true);
-            if (is_array($data) && !empty($data['success'])) {
-                return ['success' => true, 'message' => $data['message'] ?? 'OTP terkirim via WhatsApp.'];
-            }
-            return ['success' => false, 'error' => $data['error'] ?? 'Gagal mengirim pesan WhatsApp.'];
-        }
-    }
-
-    return ['success' => false, 'error' => 'Bot WhatsApp belum aktif atau tidak dapat dihubungi.'];
-}
-
-/**
  * Ensure highlights (sorotan) table exists in database.
  */
 function ensureHighlightsTableExists(SQLite3 $db): void {

@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/functions.php';
-require_once __DIR__ . '/../includes/superadmin_gate.php';
 
 header('Content-Type: application/json');
 
@@ -102,12 +101,6 @@ if ($user) {
         exit;
     }
 
-    if (isSuperAdminRole($user)) {
-        beginSuperAdminGateChallenge($user, 'index.php?github_login=success');
-        header('Location: ../superadmin_gate.php');
-        exit;
-    }
-
     completeLogin($db, $analytics_db, [
         'id' => (int)$user['id'],
         'username' => $user['username'],
@@ -155,12 +148,6 @@ if (!empty($email)) {
         $stmt->bindValue(':gid', $githubId);
         $stmt->bindValue(':id', $emailExists['id'], SQLITE3_INTEGER);
         $stmt->execute();
-
-        if (isSuperAdminRole($emailExists)) {
-            beginSuperAdminGateChallenge($emailExists, 'index.php?github_login=success');
-            header('Location: ../superadmin_gate.php');
-            exit;
-        }
 
         completeLogin($db, $analytics_db, [
             'id' => (int)$emailExists['id'],

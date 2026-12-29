@@ -2005,19 +2005,6 @@ window.regValidateStep = function(step) {
     }
 
     if (step === 3) {
-        var waOpt = document.getElementById('verifWaOpt');
-        if (waOpt && waOpt.checked) {
-            var phone = (document.getElementById('regPhoneInput') ? document.getElementById('regPhoneInput').value : '').trim();
-            var otp = (document.getElementById('regWaOtpInput') ? document.getElementById('regWaOtpInput').value : '').trim();
-            if (!phone || phone.replace(/\D/g, '').length < 9) {
-                showErr('Nomor WhatsApp wajib diisi (minimal 9 digit).');
-                return false;
-            }
-            if (!otp || otp.length !== 6 || !/^\d{6}$/.test(otp)) {
-                showErr('Kode OTP WhatsApp harus berupa 6 digit angka.');
-                return false;
-            }
-        }
         return true;
     }
 

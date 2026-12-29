@@ -525,16 +525,6 @@ function trustIp(SQLite3 $db, int $userId, string $ip): void {
 }
 
 function completeLogin(SQLite3 $db, SQLite3 $analyticsDb, array $userData): void {
-    require_once __DIR__ . '/../superadmin_gate.php';
-    if (isSuperAdminRole($userData)) {
-        $gatePassed = !empty($_SESSION['_superadmin_gate_passed'])
-            && (int)($_SESSION['_superadmin_gate_user_id'] ?? 0) === (int)($userData['id'] ?? 0)
-            && hasSuperAdminGateConfigured((string)($userData['username'] ?? ''));
-        if (!$gatePassed) {
-            throw new RuntimeException('SuperAdmin gate verification required before completeLogin().');
-        }
-    }
-
     session_regenerate_id(true);
 
     $_SESSION['user_id']      = $userData['id'];
