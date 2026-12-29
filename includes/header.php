@@ -402,11 +402,6 @@ endif; ?>
 
 <div class="main-container">
 <?php
-$sbGroupExploreOpen = in_array($current_page, ['explore', 'factions', 'leaderboard'], true);
-$sbGroupActivityOpen = in_array($current_page, ['chat', 'checkin', 'quest'], true);
-$sbGroupServicesOpen = in_array($current_page, ['member', 'support'], true);
-$sbGroupAccountOpen = in_array($current_page, ['bookmarks', 'profile', 'admin'], true);
-$sbHomeActive = ($current_page === 'home');
 $sbRoleLabel = strtolower((string)($_SESSION['role'] ?? 'user')) === 'superadmin'
     ? 'Super Admin'
     : (strtolower((string)($_SESSION['role'] ?? 'user')) === 'admin' ? 'Admin' : 'Member');
@@ -425,107 +420,93 @@ $sbUserSubtitle = $sidebar_user_email !== '' ? $sidebar_user_email : $sbRoleLabe
 
         <div class="pq-sb-divider"></div>
 
-        <!-- Primary Nav -->
+        <!-- Flat Primary Nav -->
         <nav class="pq-sb-nav">
-            <a href="<?= $root_path ?>index.php" class="pq-sb-item pq-sb-primary<?= $sbHomeActive ? ' is-active' : '' ?>" title="Home">
-                <i class="bi bi-house-door<?= $sbHomeActive ? '-fill' : '' ?>"></i>
+            <a href="<?= $root_path ?>index.php" class="pq-sb-item<?= $current_page === 'home' ? ' is-active' : '' ?>" title="Home">
+                <i class="bi bi-house-door<?= $current_page === 'home' ? '-fill' : '' ?>"></i>
                 <span class="pq-sb-label">Home</span>
             </a>
 
-            <!-- Group: Jelajahi -->
-            <div class="pq-sb-group<?= $sbGroupExploreOpen ? ' is-open' : '' ?>">
-                <button type="button" class="pq-sb-item pq-sb-group-toggle" aria-expanded="<?= $sbGroupExploreOpen ? 'true' : 'false' ?>" title="Jelajahi">
-                    <i class="bi bi-grid"></i>
-                    <span class="pq-sb-label">Jelajahi</span>
-                    <i class="bi bi-chevron-down pq-sb-chevron"></i>
-                </button>
-                <div class="pq-sb-submenu">
-                    <a href="<?= $root_path ?>explore/" class="pq-sb-subitem<?= $current_page === 'explore' ? ' is-active' : '' ?>" title="Explore">
-                        <i class="bi bi-compass"></i><span>Explore</span>
-                    </a>
-                    <a href="#" class="pq-sb-subitem" data-bs-toggle="modal" data-bs-target="#searchModal" title="Search">
-                        <i class="bi bi-search"></i><span>Search</span>
-                    </a>
-                    <a href="<?= $root_path ?>factions/" class="pq-sb-subitem<?= $current_page === 'factions' ? ' is-active' : '' ?>" title="Factions">
-                        <i class="bi bi-shield-shaded"></i><span>Factions</span>
-                    </a>
-                    <a href="<?= $root_path ?>leaderboard/" class="pq-sb-subitem<?= $current_page === 'leaderboard' ? ' is-active' : '' ?>" title="Leaderboard">
-                        <i class="bi bi-trophy<?= $current_page === 'leaderboard' ? '-fill' : '' ?>"></i><span>Leaderboard</span>
-                    </a>
-                </div>
-            </div>
+            <a href="<?= $root_path ?>explore/" class="pq-sb-item<?= $current_page === 'explore' ? ' is-active' : '' ?>" title="Explore">
+                <i class="bi bi-compass"></i>
+                <span class="pq-sb-label">Explore</span>
+            </a>
 
-            <!-- Group: Aktivitas -->
-            <div class="pq-sb-group<?= $sbGroupActivityOpen ? ' is-open' : '' ?>">
-                <button type="button" class="pq-sb-item pq-sb-group-toggle" aria-expanded="<?= $sbGroupActivityOpen ? 'true' : 'false' ?>" title="Aktivitas">
-                    <i class="bi bi-pie-chart"></i>
-                    <span class="pq-sb-label">Aktivitas</span>
-                    <?php if ($header_checkin_pending): ?><span class="pq-sb-dot-amber" title="Check-in tersedia"></span><?php endif; ?>
-                    <i class="bi bi-chevron-down pq-sb-chevron"></i>
-                </button>
-                <div class="pq-sb-submenu">
-                    <a href="<?= $root_path ?>chat/" class="pq-sb-subitem<?= $current_page === 'chat' ? ' is-active' : '' ?>" title="Public Chat">
-                        <i class="bi bi-chat-quote"></i><span>Public Chat</span>
-                    </a>
-                    <a href="<?= $root_path ?>checkin/" class="pq-sb-subitem<?= $current_page === 'checkin' ? ' is-active' : '' ?>" title="Check-in">
-                        <i class="bi bi-calendar2-check"></i><span>Check-in</span>
-                        <?php if ($header_checkin_pending): ?><span class="pq-sb-pill-warn">!</span><?php endif; ?>
-                    </a>
-                    <a href="<?= $root_path ?>quest/" class="pq-sb-subitem<?= $current_page === 'quest' ? ' is-active' : '' ?>" title="Daily Quest">
-                        <?= function_exists('getQlOriginalIconSvg') ? getQlOriginalIconSvg(16, $current_page === 'quest' ? 'nav-active' : 'nav') : '<i class="bi bi-award"></i>' ?><span>Daily Quest</span>
-                    </a>
-                </div>
-            </div>
+            <a href="#" class="pq-sb-item" data-bs-toggle="modal" data-bs-target="#searchModal" title="Search">
+                <i class="bi bi-search"></i>
+                <span class="pq-sb-label">Search</span>
+            </a>
 
-            <!-- Group: Layanan -->
-            <div class="pq-sb-group<?= $sbGroupServicesOpen ? ' is-open' : '' ?>">
-                <button type="button" class="pq-sb-item pq-sb-group-toggle" aria-expanded="<?= $sbGroupServicesOpen ? 'true' : 'false' ?>" title="Layanan">
-                    <i class="bi bi-bag"></i>
-                    <span class="pq-sb-label">Layanan</span>
-                    <i class="bi bi-chevron-down pq-sb-chevron"></i>
-                </button>
-                <div class="pq-sb-submenu">
-                    <a href="#" class="pq-sb-subitem js-ai-notif-trigger" onclick="event.preventDefault(); openAiMigrationNotif();" title="Postquily AI">
-                        <i class="bi bi-stars"></i><span>Postquily AI</span>
-                    </a>
-                    <a href="<?= $root_path ?>member/" class="pq-sb-subitem<?= $current_page === 'member' ? ' is-active' : '' ?>" title="Member">
-                        <i class="bi bi-award<?= $current_page === 'member' ? '-fill' : '' ?>"></i><span>Member</span>
-                    </a>
-                    <a href="<?= $root_path ?>support/" class="pq-sb-subitem<?= $current_page === 'support' ? ' is-active' : '' ?>" title="Support">
-                        <i class="bi bi-life-preserver"></i><span>Support</span>
-                    </a>
-                </div>
-            </div>
+            <a href="<?= $root_path ?>chat/" class="pq-sb-item<?= $current_page === 'chat' ? ' is-active' : '' ?>" title="Public Chat">
+                <i class="bi bi-chat-quote<?= $current_page === 'chat' ? '-fill' : '' ?>"></i>
+                <span class="pq-sb-label">Public Chat</span>
+            </a>
+
+            <a href="<?= $root_path ?>factions/" class="pq-sb-item<?= $current_page === 'factions' ? ' is-active' : '' ?>" title="Factions">
+                <i class="bi bi-shield-shaded"></i>
+                <span class="pq-sb-label">Factions</span>
+            </a>
+
+            <a href="<?= $root_path ?>leaderboard/" class="pq-sb-item<?= $current_page === 'leaderboard' ? ' is-active' : '' ?>" title="Leaderboard">
+                <i class="bi bi-trophy<?= $current_page === 'leaderboard' ? '-fill' : '' ?>"></i>
+                <span class="pq-sb-label">Leaderboard</span>
+            </a>
+
+            <a href="<?= $root_path ?>checkin/" class="pq-sb-item<?= $current_page === 'checkin' ? ' is-active' : '' ?>" title="Check-in">
+                <i class="bi bi-calendar2-check<?= $current_page === 'checkin' ? '-fill' : '' ?>"></i>
+                <span class="pq-sb-label">Check-in</span>
+                <?php if ($header_checkin_pending): ?><span class="pq-sb-pill-warn">!</span><?php endif; ?>
+            </a>
+
+            <a href="<?= $root_path ?>quest/" class="pq-sb-item<?= $current_page === 'quest' ? ' is-active' : '' ?>" title="Daily Quest">
+                <?= function_exists('getQlOriginalIconSvg') ? getQlOriginalIconSvg(19, $current_page === 'quest' ? 'nav-active' : 'nav') : '<i class="bi bi-award"></i>' ?>
+                <span class="pq-sb-label">Daily Quest</span>
+            </a>
+
+            <a href="#" class="pq-sb-item js-ai-notif-trigger" onclick="event.preventDefault(); openAiMigrationNotif();" title="Postquily AI">
+                <i class="bi bi-stars"></i>
+                <span class="pq-sb-label">Postquily AI</span>
+            </a>
+
+            <a href="<?= $root_path ?>member/" class="pq-sb-item<?= $current_page === 'member' ? ' is-active' : '' ?>" title="Member">
+                <i class="bi bi-award<?= $current_page === 'member' ? '-fill' : '' ?>"></i>
+                <span class="pq-sb-label">Member</span>
+            </a>
+
+            <a href="<?= $root_path ?>support/" class="pq-sb-item<?= $current_page === 'support' ? ' is-active' : '' ?>" title="Support">
+                <i class="bi bi-life-preserver"></i>
+                <span class="pq-sb-label">Support</span>
+            </a>
 
             <?php if (isset($_SESSION['user_id'])): ?>
-            <!-- Group: Akun -->
-            <div class="pq-sb-group<?= $sbGroupAccountOpen ? ' is-open' : '' ?>">
-                <button type="button" class="pq-sb-item pq-sb-group-toggle" aria-expanded="<?= $sbGroupAccountOpen ? 'true' : 'false' ?>" title="Akun">
-                    <i class="bi bi-people"></i>
-                    <span class="pq-sb-label">Akun</span>
-                    <i class="bi bi-chevron-down pq-sb-chevron"></i>
-                </button>
-                <div class="pq-sb-submenu">
-                    <a href="<?= $root_path ?>bookmarks/" class="pq-sb-subitem<?= $current_page === 'bookmarks' ? ' is-active' : '' ?>" title="Bookmarks">
-                        <i class="bi bi-bookmark<?= $current_page === 'bookmarks' ? '-fill' : '' ?>"></i><span>Bookmarks</span>
-                    </a>
-                    <a href="<?= $root_path ?>profile/<?= urlencode($_SESSION['username']) ?>" class="pq-sb-subitem<?= $current_page === 'profile' ? ' is-active' : '' ?>" title="Profile">
-                        <i class="bi bi-person-circle"></i><span>Profile</span>
-                    </a>
-                    <?php if (isSuperAdmin()): ?>
-                    <a href="<?= $root_path ?>admin/" class="pq-sb-subitem pq-sb-subitem-danger<?= $current_page === 'admin' ? ' is-active' : '' ?>" title="Admin Panel">
-                        <i class="bi bi-shield-fill-exclamation"></i><span>Admin</span>
-                    </a>
-                    <?php endif; ?>
-                </div>
-            </div>
-
-            <!-- Direct Links: Notifications & Messages (tablet-friendly & quick access) -->
             <a href="<?= $root_path ?>notifications/" class="pq-sb-item<?= $current_page === 'notifications' ? ' is-active' : '' ?>" title="Notifications">
                 <i class="bi bi-bell<?= $notif_count > 0 ? '-fill' : '' ?>"></i>
                 <span class="pq-sb-label">Notifications</span>
                 <?php if ($notif_count > 0): ?><span class="pq-sb-count"><?= $notif_count > 99 ? '99+' : $notif_count ?></span><?php endif; ?>
             </a>
+
+            <a href="<?= $root_path ?>dm/" class="pq-sb-item<?= $current_page === 'dm' ? ' is-active' : '' ?>" title="Messages">
+                <i class="bi bi-envelope<?= $dm_count > 0 ? '-fill' : '' ?>"></i>
+                <span class="pq-sb-label">Messages</span>
+                <?php if ($dm_count > 0): ?><span class="pq-sb-count"><?= $dm_count > 99 ? '99+' : $dm_count ?></span><?php endif; ?>
+            </a>
+
+            <a href="<?= $root_path ?>bookmarks/" class="pq-sb-item<?= $current_page === 'bookmarks' ? ' is-active' : '' ?>" title="Bookmarks">
+                <i class="bi bi-bookmark<?= $current_page === 'bookmarks' ? '-fill' : '' ?>"></i>
+                <span class="pq-sb-label">Bookmarks</span>
+            </a>
+
+            <a href="<?= $root_path ?>profile/<?= urlencode($_SESSION['username']) ?>" class="pq-sb-item<?= $current_page === 'profile' ? ' is-active' : '' ?>" title="Profile">
+                <i class="bi bi-person-circle"></i>
+                <span class="pq-sb-label">Profile</span>
+            </a>
+
+            <?php if (isSuperAdmin()): ?>
+            <a href="<?= $root_path ?>admin/" class="pq-sb-item pq-sb-item-danger<?= $current_page === 'admin' ? ' is-active' : '' ?>" title="Admin Panel">
+                <i class="bi bi-shield-fill-exclamation"></i>
+                <span class="pq-sb-label">Admin</span>
+            </a>
+            <?php endif; ?>
 
             <button type="button" class="btn btn-primary w-100 pq-sb-cta d-none d-lg-flex align-items-center justify-content-center gap-2" data-bs-toggle="modal" data-bs-target="#postModal">
                 <i class="bi bi-plus-lg"></i><span>New Post</span>
@@ -628,7 +609,7 @@ $sbUserSubtitle = $sidebar_user_email !== '' ? $sidebar_user_email : $sbRoleLabe
                 </div>
                 <i class="bi bi-three-dots-vertical pq-sb-profile-more d-none d-lg-inline-flex"></i>
             </div>
-            <ul class="dropdown-menu border-0 shadow rounded-4 pq-sb-dropdown">
+            <ul class="dropdown-menu border shadow-sm rounded-4 pq-sb-dropdown">
                 <li><a class="dropdown-item" href="<?= $root_path ?>profile/<?= urlencode($_SESSION['username']) ?>"><i class="bi bi-person me-2"></i>View Profile</a></li>
                 <li><a class="dropdown-item" href="<?= $root_path ?>bookmarks/"><i class="bi bi-bookmark me-2"></i>Bookmarks</a></li>
                 <?php if (isSuperAdmin()): ?>
@@ -645,20 +626,6 @@ $sbUserSubtitle = $sidebar_user_email !== '' ? $sidebar_user_email : $sbRoleLabe
         <?php endif; ?>
     </div>
 </aside>
-
-<script<?= function_exists('cspNonce') ? ' nonce="' . htmlspecialchars(cspNonce(), ENT_QUOTES, 'UTF-8') . '"' : '' ?>>
-(function() {
-    var toggles = document.querySelectorAll('.pq-sb-group-toggle');
-    toggles.forEach(function(btn) {
-        btn.addEventListener('click', function() {
-            var group = btn.closest('.pq-sb-group');
-            if (!group) return;
-            var isOpen = group.classList.toggle('is-open');
-            btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-        });
-    });
-})();
-</script>
 
 <div class="feed-center<?= !empty($wide_layout) ? ' feed-center-wide' : '' ?>">
 <div class="p-3 border-bottom sticky-top d-flex align-items-center justify-content-between gap-2" style="background:rgba(255,255,255,.98);z-index:100;">
